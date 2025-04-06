@@ -2,7 +2,8 @@ use std::io::BufReader;
 
 use color_eyre::eyre::Result;
 use crossterm::event::KeyCode;
-use pgp::packet::PacketTrait;
+use pgp::packet::{InnerSignature, Packet, PacketTrait, PublicKey};
+use pgp::types::{KeyDetails, PublicKeyTrait};
 use ratatui::{prelude::*, widgets::*};
 use tokio::sync::mpsc;
 use tui_tree_widget::{Tree, TreeItem, TreeState};
@@ -30,8 +31,8 @@ fn shutdown() -> Result<()> {
 struct App<'a> {
     action_tx: mpsc::UnboundedSender<Action>,
     should_quit: bool,
-    state: TreeState<usize>,
-    items: Vec<TreeItem<'a, usize>>,
+    state: TreeState<(usize, usize)>,
+    items: Vec<TreeItem<'a, (usize, usize)>>,
     packets: Vec<pgp::packet::Packet>,
 }
 
@@ -40,8 +41,16 @@ impl App<'_> {
         let mut items = Vec::new();
 
         for (i, packet) in packets.iter().enumerate() {
-            let name = format!("{:?}", packet.tag());
-            items.push(TreeItem::new_leaf(i, name));
+            let header = packet.packet_header();
+            let name = format!(
+                "{:?} ({:?} - {:?})",
+                header.tag(),
+                header.version(),
+                header.packet_length()
+            );
+            let children = Vec::new();
+
+            items.push(TreeItem::new((i, 0usize), name, children).expect("invalid item"));
         }
 
         Self {
@@ -88,8 +97,101 @@ impl App<'_> {
             .highlight_symbol(">> ");
         f.render_stateful_widget(widget, layout[0], &mut self.state);
 
-        let text = if let Some(i) = self.state.selected().last() {
-            format!("{:#?}", self.packets[*i])
+        fn format_pub_key(key: &impl PublicKeyTrait) -> String {
+            format!(
+                r#"Version: {:?}
+Algorithm: {:?}
+Created At: {}
+Expiration: {:?}
+Params:
+{:#?}
+"#,
+                key.version(),
+                key.algorithm(),
+                key.created_at(),
+                key.expiration(),
+                key.public_params(),
+            )
+        }
+
+        let text = if let Some((i, j)) = self.state.selected().last() {
+            let packet = &self.packets[*i];
+            match packet {
+                Packet::SecretKey(key) => {
+                    format!(
+                        "Public Key:\n{}\n\nSecrets:\n {:#?}",
+                        format_pub_key(key.public_key()),
+                        key.secret_params()
+                    )
+                }
+                Packet::SecretSubkey(key) => {
+                    format!(
+                        "Public Key:\n{}\n\nSecrets:\n {:#?}",
+                        format_pub_key(key.public_key()),
+                        key.secret_params()
+                    )
+                }
+                Packet::Signature(sig) => match &sig.inner {
+                    InnerSignature::Known {
+                        config,
+                        signed_hash_value,
+                        signature,
+                    } => {
+                        let unhashed: String = config
+                            .unhashed_subpackets
+                            .iter()
+                            .map(|h| {
+                                format!(
+                                    "- {}len {}: {:?}\n",
+                                    if h.is_critical { "critical " } else { "" },
+                                    h.len.len(),
+                                    h.data
+                                )
+                            })
+                            .collect();
+                        let hashed: String = config
+                            .hashed_subpackets
+                            .iter()
+                            .map(|h| {
+                                format!(
+                                    "- {}len {}: {:?}\n",
+                                    if h.is_critical { "critical " } else { "" },
+                                    h.len.len(),
+                                    h.data
+                                )
+                            })
+                            .collect();
+                        format!(
+                            r#"Version: {:?}
+Public Key Algorithm: {:?}
+Hash Algorithm: {:?}
+Hashed Subpackets:
+{}
+Unhashed Subpackets:
+{}
+Version Specific: {:#?}
+Signed Hash Value: 0x{}
+Signature: {:?}
+"#,
+                            config.version(),
+                            config.pub_alg,
+                            config.hash_alg,
+                            hashed,
+                            unhashed,
+                            config.version_specific,
+                            hex::encode(signed_hash_value),
+                            signature
+                        )
+                    }
+                    InnerSignature::Unknown { version, data } => {
+                        format!("Version: {:?}\nData: {}", version, hex::encode(data))
+                    }
+                },
+                Packet::UserId(id) => {
+                    format!(r#"ID: {}"#, std::string::String::from_utf8_lossy(id.id()))
+                }
+                _ => format!("{:#?}", packet),
+            }
         } else {
             "Nothing selected".to_string()
         };
