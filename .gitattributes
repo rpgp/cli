@@ -1,0 +1,2 @@
+# Signatures and offsets depend on the exact bytes.
+pgp-dump/tests/fixtures/* -text
