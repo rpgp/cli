@@ -1,0 +1,22 @@
+[package]
+name = "pgp-dump-web"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "pgp-dump in the browser"
+license = "MIT OR Apache-2.0"
+homepage = "https://github.com/rpgp/cli"
+readme = "README.md"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pgp-dump = { path = "../pgp-dump" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+pgp = { version = "0.23.0", features = ["wasm"] }

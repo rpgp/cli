@@ -1,4 +1,54 @@
-# pgp dump
+# pgp-dump
+
+Shows what is inside OpenPGP data: keys, signatures and messages, armored or not.
+
+## Print a dump
+
+```console
+$ pgp-dump key.asc
+Armor  PUBLIC KEY BLOCK  433 bytes
+├─ Header    Version: GnuPG v2.1.0-ecc (GNU/Linux)
+└─ Checksum  84cce9, correct
+
+Public Key  v4, ECDSA NIST P-256, 502D1A5365D1C0CAA69945390BA52DF0BAA59D9C  at 0, 2+82 bytes, legacy
+├─ Created  2010-09-17 20:33:49 UTC
+├─ Curve    NIST P-256  1.2.840.10045.3.1.7
+└─ Point    515 bits  040bc7a7baebd5f08c74c77b71ee44e7bb0b5a18317b996da5393e33acc52932c6d2f60f4d1efe35a0b9fb… 65 bytes
+
+User ID  "ec_dsa_dh_256 <openpgp@brainhub.org>"  at 84, 2+36 bytes, legacy
+...
+```
+
+The first line of a packet sums it up. The fields below add what the summary leaves out.
+
+| Option | Effect |
+| --- | --- |
+| `--hex`, `-x` | Shows the bytes of every field next to it |
+| `--full`, `-f` | Shows every field, with long values in full |
+| `--mpis`, `-m` | Shows the parts of multiprecision integers (MPIs), and all of their digits |
+| `--session-key`, `-k` | Decrypts the message, and shows the packets inside |
+| `--password`, `-p` | Asks for the password of a message or a secret key, and decrypts it |
+
+GnuPG prints the session key of a message with `gpg --show-session-key --decrypt`.
+
+## Browse interactively
+
+```console
+$ pgp-dump --interactive key.asc
+```
+
+The arrow keys move through the packets and open them. Press `x` to show the bytes, with those of
+the selected field highlighted, or start with `--hex`. Press `m` to show the parts of MPIs, or start
+with `--mpis`. Press `?` for a list of all keys.
+
+## Damaged data
+
+A dump covers every byte of the input. Bytes that belong to no field are shown as "Unparsed", and a
+packet that rPGP refuses is still dissected, together with the reason for the refusal.
+
+## In the browser
+
+[`pgp-dump-web`](../pgp-dump-web) shows the same dump on a web page, at <https://rpgp.github.io/cli/>.
 
 ## License
 

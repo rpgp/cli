@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The page may only talk to its own origin, and only to load itself and the examples. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'"
+    />
+    <title>pgp-dump</title>
+    <meta name="description" content="See what is inside OpenPGP keys, signatures and messages, without uploading them." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23262a26'/%3E%3Cpath d='M3 4h6M3 8h3M3 12h5' stroke='%23fff' stroke-width='2'/%3E%3Cpath d='M8 8h5' stroke='%23ffd43b' stroke-width='3'/%3E%3C/svg%3E" />
+    <link data-trunk rel="css" href="style.css" />
+    <script>
+      // This runs before anything is drawn, so that the page does not start in the wrong colors.
+      document.documentElement.style.colorScheme = localStorage.getItem("color-scheme") ?? "";
+    </script>
+    <link data-trunk rel="rust" data-cargo-profile="web" data-wasm-opt="z" />
+    <link data-trunk rel="copy-dir" href="../pgp-dump/tests/fixtures" data-target-path="examples" />
+    <script data-trunk type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1><a id="home" href="./">pgp-dump</a></h1>
+      <p id="status" role="status"></p>
+      <button id="clear" class="primary" hidden>New</button>
+      <button id="color-scheme" class="icon">
+        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor" />
+        </svg>
+      </button>
+    </header>
+
+    <div id="toolbar" hidden>
+      <div class="group" role="group" aria-label="View">
+        <button id="expand">Expand all</button>
+        <label><input id="show-bytes" type="checkbox" autocomplete="off" /> Show bytes</label>
+        <label title="Shows the length and all digits of multiprecision integers (MPIs)">
+          <input id="show-mpis" type="checkbox" autocomplete="off" /> MPI details
+        </label>
+      </div>
+      <div id="secrets" class="group" role="group" aria-label="Decryption" hidden>
+        <label id="password-label">
+          Password
+          <input id="password" type="password" autocomplete="off" />
+        </label>
+        <label id="session-key-label">
+          Session key
+          <input id="session-key" autocomplete="off" spellcheck="false" placeholder="9:0123abcd…" />
+        </label>
+        <button id="decrypt">Decrypt</button>
+        <span id="decrypt-result" role="status"></span>
+      </div>
+      <div id="copy" class="group" role="group" aria-label="Copy">
+        Copy
+        <span class="joined">
+          <button id="copy-text" aria-label="Copy as text">Text</button>
+          <button id="copy-link" aria-label="Copy link">Link</button>
+        </span>
+      </div>
+    </div>
+
+    <main id="start">
+      <p class="lead">See what is inside OpenPGP keys, signatures and messages.</p>
+      <textarea
+        id="input"
+        aria-label="OpenPGP data"
+        spellcheck="false"
+        autofocus
+        placeholder="-----BEGIN PGP MESSAGE-----"
+      ></textarea>
+      <p>
+        Paste armored data, drop a file anywhere, or
+        <label class="link">choose a file<input id="file" type="file" /></label>.
+        Your data is never uploaded. The address of the page contains it, unless it is large or has a secret key.
+      </p>
+      <h2>Examples</h2>
+      <ul id="examples">
+        <li><button data-file="v4-public-key.asc">Public key</button> version 4, with a subkey for encryption</li>
+        <li><button data-file="v6-secret-key.asc">Secret key</button> version 6, from RFC 9580</li>
+        <li>
+          <button data-file="v4-locked-key.asc" data-password="ecc">Locked key</button>
+          version 4, opened with its password
+        </li>
+        <li><button data-file="v4-stub-key.asc">Offline key</button> version 4, with the primary secret left out</li>
+        <li><button data-file="v4-signed.pgp">Signed message</button> the text and its signature as packets</li>
+        <li><button data-file="v6-cleartext-signed.asc">Signed text</button> readable text with a signature below</li>
+        <li>
+          <button data-file="v4-signed-encrypted.asc" data-key="9:B6F4A302B515873120E42C898B9CC007A95F99A8CD1ABBE32EA62BE216283446">Encrypted message</button>
+          compressed and signed inside, opened with its session key
+        </li>
+        <li>
+          <button data-file="v4-two-recipients.asc" data-key="9:72BF01FB2DC034523F624A5C2B12C41B19054EB3EAADACC15A9031747CE65189">Message for two recipients</button>
+          one with an RSA key and one with an ECDH key
+        </li>
+        <li>
+          <button data-file="v6-password.asc" data-password="password">Password-protected message</button>
+          version 6, from RFC 9580
+        </li>
+        <li>
+          <button data-file="pqc-encrypted.asc" data-key="160867d96032b640208c1c92174d0270bb89189d72320711acd221bbea2a26b6">Post-quantum message</button>
+          encrypted with ML-KEM and X25519, from RFC 9980
+        </li>
+      </ul>
+    </main>
+
+    <main id="dump" hidden>
+      <section id="tree" role="tree" tabindex="0" aria-label="Packets"></section>
+      <div id="divider" role="separator" tabindex="0" aria-label="Size of the bytes" hidden></div>
+      <section id="details" aria-label="Bytes" hidden>
+        <div id="bytes-bar">
+          <span id="bytes-range"></span>
+          <button id="copy-bytes">Copy bytes</button>
+        </div>
+        <div id="bytes" tabindex="0" aria-label="Bytes"></div>
+      </section>
+    </main>
+
+    <footer>
+      <a target="_blank" rel="noopener" href="https://github.com/rpgp/rpgp">rPGP on GitHub</a>
+      <ul aria-label="Supported standards">
+        <li><a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc9580" title="OpenPGP">RFC 9580</a></li>
+        <li><a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc9980" title="Post-Quantum Cryptography in OpenPGP">RFC 9980</a></li>
+        <li><a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc6637" title="Elliptic Curve Cryptography in OpenPGP">RFC 6637</a></li>
+        <li><a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc5581" title="The Camellia Cipher in OpenPGP">RFC 5581</a></li>
+        <li><a target="_blank" rel="noopener" href="https://www.rfc-editor.org/rfc/rfc4880" title="OpenPGP Message Format, replaced by RFC 9580">RFC 4880</a></li>
+      </ul>
+    </footer>
+  </body>
+</html>
