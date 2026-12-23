@@ -858,6 +858,8 @@ function loadFromLink() {
 
 function start() {
   bindings = window.wasmBindings;
+  $("pgp-dump-version").textContent = bindings.pgpDumpVersion();
+  $("rpgp-version").textContent = bindings.rpgpVersion();
   if (location.hash !== "") loadFromLink();
   window.addEventListener("hashchange", loadFromLink);
 }

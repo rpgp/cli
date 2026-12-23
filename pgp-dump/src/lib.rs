@@ -9,6 +9,9 @@ mod node;
 mod outline;
 mod packet;
 mod text;
+mod version;
+
+pub use pgp::VERSION as RPGP_VERSION;
 
 pub use self::{
     armor::{Block, split_blocks},
@@ -17,4 +20,5 @@ pub use self::{
     outline::{Entry, Outline},
     packet::Packets,
     text::{TextOptions, write_block},
+    version::VERSION,
 };
