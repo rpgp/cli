@@ -39,9 +39,12 @@ pub fn signature(fields: &mut Fields<'_>) -> Result {
             fields.section("Hashed subpackets", prefix_len, |fields| {
                 subpackets(fields, &mut origin)
             })?;
+            // The signature does not cover these, so they only fill in a missing issuer.
+            let mut unhashed = Origin::default();
             fields.section("Unhashed subpackets", prefix_len, |fields| {
-                subpackets(fields, &mut origin)
+                subpackets(fields, &mut unhashed)
             })?;
+            origin.key_id = origin.key_id.or(unhashed.key_id);
             algorithm
         }
         _ => return fields.rest("Unknown version data"),

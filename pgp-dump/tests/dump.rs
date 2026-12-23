@@ -99,6 +99,20 @@ fn setup_packet(tag: u8, body: &[u8]) -> Vec<u8> {
     [&[0xc0 | tag, body.len() as u8], body].concat()
 }
 
+fn setup_signature(hashed: &[(u8, &[u8])], unhashed: &[(u8, &[u8])]) -> Vec<Node> {
+    let mut body = vec![4, 0x13, 27, 8];
+    for area in [hashed, unhashed] {
+        let subpackets = area
+            .iter()
+            .map(|(id, value)| [&[value.len() as u8 + 1, *id], *value].concat());
+        let subpackets = subpackets.collect::<Vec<_>>().concat();
+        body.extend((subpackets.len() as u16).to_be_bytes());
+        body.extend(subpackets);
+    }
+    body.extend([0xff; 66]);
+    setup_dump(&setup_packet(2, &body), None)
+}
+
 fn assert_covers(node: &Node, expected: Range<usize>) {
     assert_eq!(node.span, expected, "{}", node.label);
     match &node.buffer {
@@ -243,7 +257,7 @@ fn session_key_reveals_the_message() {
 fn session_key_reveals_a_message_for_two_recipients() {
     assert_dump_covers(V4_TWO_RECIPIENTS, Some(TWO_RECIPIENTS_SESSION_KEY));
     let dump = setup_dump(V4_TWO_RECIPIENTS, Some(TWO_RECIPIENTS_SESSION_KEY));
-    let recipients = find(&dump, "Public-Key Encrypted Session Key");
+    let recipients = find(&dump, "Public Key Encrypted Session Key");
     assert_eq!(recipients.len(), 2);
     assert!(text(recipients[0]).contains("1D777619BE310D79"));
     assert!(text(recipients[1]).contains("9185878E4FCD74C0"));
@@ -405,6 +419,35 @@ fn signed_text_agrees_with_rpgp() {
             .render(&[], usize::MAX)
             .replace("\\r", "");
         assert_eq!(shown, format!("\"{expected}\""));
+    }
+}
+
+#[test]
+fn unhashed_subpackets_cannot_replace_the_signed_ones() {
+    let signed: [(u8, &[u8]); 2] = [(2, &[0x65, 0, 0, 0]), (16, &[0x11; 8])];
+    let forged: [(u8, &[u8]); 2] = [(2, &[0x10, 0, 0, 0]), (33, &[4; 21])];
+    let dump = setup_signature(&signed, &forged);
+    assert_eq!(
+        text(find(&dump, "Signature")[0]),
+        "v4, positive certification, by 1111111111111111, 2023-09-12"
+    );
+
+    let dump = setup_signature(&[], &forged);
+    assert_eq!(
+        text(find(&dump, "Signature")[0]),
+        "v4, positive certification, by 0404040404040404"
+    );
+}
+
+#[test]
+fn every_key_server_preference_is_shown() {
+    for (flags, expected) in [
+        (&[0x80][..], "no modify"),
+        (&[0x81], "unknown bit 0, no modify"),
+        (&[0x80, 1], "no modify, unknown bit 8"),
+    ] {
+        let dump = setup_signature(&[(23, flags)], &[]);
+        assert_eq!(text(find(&dump, "Key server preferences")[0]), expected);
     }
 }
 

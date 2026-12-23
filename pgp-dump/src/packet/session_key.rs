@@ -67,7 +67,7 @@ pub fn for_password(fields: &mut Fields<'_>) -> Result {
             }
             string_to_key(fields)?;
             let nonce_len = AeadAlgorithm::from(aead).nonce_size().unwrap_or_default();
-            fields.hex("Nonce", nonce_len)?;
+            fields.hex("IV", nonce_len)?;
             let key_len = fields.remaining_len().saturating_sub(AEAD_TAG_LEN);
             fields.hex("Encrypted session key", key_len)?;
             fields.hex("Authentication tag", AEAD_TAG_LEN)

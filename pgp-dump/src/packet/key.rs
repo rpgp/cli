@@ -49,13 +49,13 @@ pub fn secret(
         fields.summarize(fingerprint);
     }
     let protection = fields.byte("Protection", |usage| match usage {
-        0 => "none".into(),
-        253 => "AEAD".into(),
-        254 => "CFB with SHA-1".into(),
-        255 => "CFB with a checksum".into(),
+        0 => "unprotected (0)".into(),
+        253 => "AEAD (253)".into(),
+        254 => "CFB (254)".into(),
+        255 => "MalleableCFB (255)".into(),
         cipher => {
             let cipher = names::with_id(names::cipher)(cipher);
-            format!("CFB with {cipher} and an MD5 key")
+            format!("LegacyCFB with {cipher}")
         }
     })?;
     if protection == 0 {

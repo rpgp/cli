@@ -79,7 +79,7 @@ pub fn encrypted_data(tag: u8, fields: &mut Fields<'_>) -> Result {
                 fields.hex("Salt", 32)?;
             } else {
                 let nonce_len = AeadAlgorithm::from(aead).iv_size().unwrap_or_default();
-                fields.hex("Nonce", nonce_len)?;
+                fields.hex("IV", nonce_len)?;
             }
         }
     }
