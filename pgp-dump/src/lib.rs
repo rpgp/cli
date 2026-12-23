@@ -1,0 +1,24 @@
+//! Dissects OpenPGP data into a tree in which every byte belongs to a node.
+
+mod armor;
+mod decrypt;
+mod fields;
+mod material;
+mod names;
+mod node;
+mod outline;
+mod packet;
+mod text;
+mod version;
+
+pub use pgp::VERSION as RPGP_VERSION;
+
+pub use self::{
+    armor::{Block, split_blocks},
+    decrypt::{InvalidSessionKey, Secrets, SessionKey},
+    node::{Kind, Node, Value},
+    outline::{Entry, Outline},
+    packet::Packets,
+    text::{TextOptions, write_block},
+    version::VERSION,
+};

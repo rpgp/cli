@@ -1,4 +1,17 @@
 [workspace]
-members = [ "pgp-card", "pgp-dump", "pgp-packet", "pgp-split"]
+members = [
+  "pgp-card",
+  "pgp-dump",
+  "pgp-dump-web",
+  "pgp-packet",
+  "pgp-split"
+]
 
 resolver = "2"
+
+[profile.web]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
