@@ -63,6 +63,14 @@ button:disabled {
 /* Header */
 
 header {
+  /* The logo has this background too. It is the same in the dark, so the text on it stays dark. */
+  color-scheme: light;
+  --secondary: #2f2738;
+  --muted: #2f2738;
+  --warning: #6a000e;
+  --raised: var(--rule);
+  background: #ad8ec7;
+  color: var(--ink);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
