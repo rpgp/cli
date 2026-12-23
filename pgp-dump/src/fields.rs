@@ -27,6 +27,19 @@ pub struct Subpacket {
     pub body: Range<usize>,
 }
 
+impl Subpacket {
+    /// Returns how many bytes the length takes, if fewer are enough.
+    pub fn long_length_size(&self) -> Option<usize> {
+        let size = self.body.start - self.span.start - 1;
+        let needed = match self.body.len() + 1 {
+            ..192 => 1,
+            192..8384 => 2,
+            _ => 5,
+        };
+        (size > needed).then_some(size)
+    }
+}
+
 /// A cursor over a range of a buffer.
 ///
 /// A failed read consumes nothing, so the bytes in question end up in the
@@ -193,7 +206,12 @@ impl<'a> Fields<'a> {
 
     /// Reads an elliptic curve point encoded as an MPI.
     pub fn point(&mut self, label: &'static str) -> Result {
-        self.mpi_with(label, point_parts)
+        let is_native = matches!(self.peek(), [_, _, 0x40, _, ..]);
+        self.mpi_with(label, point_parts)?;
+        if is_native && let Some(node) = self.nodes.last_mut() {
+            node.aside = "native, with prefix 40".into();
+        }
+        Ok(())
     }
 
     fn mpi_with(

@@ -97,13 +97,32 @@ pub fn user_attribute(fields: &mut Fields<'_>) -> Result {
             "Unknown attribute"
         };
         let len = names::count(subpacket.body.len(), "byte");
+        let long_length_size = subpacket.long_length_size();
         fields.summarize(format!("{} of {len}", label.to_lowercase()));
         fields.parse_part(label, subpacket.span, subpacket.body, |fields| {
             if is_image {
-                fields.hex("Image header", 16)?;
+                image_header(fields)?;
             }
             fields.rest("Data")
         });
+        if let Some(size) = long_length_size
+            && let Some(node) = fields.nodes.last_mut()
+        {
+            node.aside = format!("length in {size} bytes").into();
+        }
     }
     Ok(())
+}
+
+fn image_header(fields: &mut Fields<'_>) -> Result {
+    // Unlike all other numbers in OpenPGP, this length is little-endian.
+    let to_len = |number: u32| usize::from((number as u16).swap_bytes());
+    let len = fields.number("Header length", 2, |len| names::count(to_len(len), "byte"))?;
+    let version = fields.byte("Header version", |version| version.to_string())?;
+    let mut rest_len = to_len(len).saturating_sub(3);
+    if version == 1 {
+        fields.byte("Format", names::with_id(names::image_format))?;
+        rest_len = rest_len.saturating_sub(1);
+    }
+    fields.hex("Reserved", rest_len)
 }

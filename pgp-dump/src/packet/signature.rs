@@ -101,6 +101,7 @@ fn subpackets(fields: &mut Fields<'_>, origin: &mut Origin) -> Result {
         let is_critical = subpacket.type_byte & 0x80 != 0;
         let id = subpacket.type_byte & 0x7f;
         let label = names::subpacket(id);
+        let long_length_size = subpacket.long_length_size();
         let body = subpacket.body;
         let bytes = fields.buffer.get(body.clone()).unwrap_or_default();
         origin.update(id, bytes);
@@ -108,6 +109,9 @@ fn subpackets(fields: &mut Fields<'_>, origin: &mut Origin) -> Result {
         let mut aside = Vec::new();
         if is_critical {
             aside.push("critical".to_string());
+        }
+        if let Some(size) = long_length_size {
+            aside.push(format!("length in {size} bytes"));
         }
         if matches!(label, "Unknown subpacket" | "Private subpacket") {
             aside.push(format!("type {id}"));
@@ -152,9 +156,14 @@ fn subpacket_value(id: u8, body: &[u8], range: Range<usize>) -> Option<Value> {
         (6, [_, .., 0]) => return Some(Value::Quote(range.start..range.end - 1)),
         (6 | 24 | 26 | 28, _) => return Some(Value::Quote(range)),
         (11, ids) => names::list(ids, names::cipher),
-        (12, [_, algorithm, fingerprint @ ..]) => {
+        (12, [class, algorithm, fingerprint @ ..]) => {
             let algorithm = names::short(*algorithm, names::public_key_algorithm);
-            format!("{} {algorithm}", hex::encode_upper(fingerprint))
+            let class = match class {
+                0x80 => "".into(),
+                0xc0 => ", sensitive".into(),
+                class => format!(", unknown class 0x{class:02x}"),
+            };
+            format!("{} {algorithm}{class}", hex::encode_upper(fingerprint))
         }
         (16, body) if body.len() == 8 => hex::encode_upper(body),
         (20, body) => notation(body)?,

@@ -218,6 +218,14 @@ pub fn revocation_reason(id: u8) -> Option<&'static str> {
     })
 }
 
+pub fn image_format(id: u8) -> Option<&'static str> {
+    Some(match id {
+        1 => "JPEG",
+        100..=110 => "private",
+        _ => return None,
+    })
+}
+
 pub fn literal_format(id: u8) -> Option<&'static str> {
     Some(match id {
         b'b' => "binary",
