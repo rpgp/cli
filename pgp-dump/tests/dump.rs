@@ -5,7 +5,10 @@ use pgp::{
         CleartextSignedMessage, Deserializable, PlainSessionKey, SignedPublicKey, SignedSecretKey,
     },
     packet::{Packet, PacketParser},
-    types::{DecryptionKey, EskType, KeyDetails, KeyVersion, Password},
+    types::{
+        DecryptionKey, EcdhPublicParamsCurve, EddsaLegacyPublicParams, EskType, KeyDetails,
+        KeyVersion, Password, PublicParams,
+    },
 };
 use pgp_dump::{
     Kind, Node, Outline, Secrets, SessionKey, TextOptions, Value, split_blocks, write_block,
@@ -97,6 +100,26 @@ fn setup_text_with(input: &[u8], hex: bool, full: bool, mpis: bool) -> String {
 
 fn setup_packet(tag: u8, body: &[u8]) -> Vec<u8> {
     [&[0xc0 | tag, body.len() as u8], body].concat()
+}
+
+fn setup_signature(hashed: &[(u8, &[u8])], unhashed: &[(u8, &[u8])]) -> Vec<Node> {
+    let areas = [hashed, unhashed].map(|area| {
+        let subpackets = area.iter();
+        let subpackets =
+            subpackets.map(|(id, value)| [&[value.len() as u8 + 1, *id], *value].concat());
+        subpackets.collect::<Vec<_>>().concat()
+    });
+    setup_signature_with(areas)
+}
+
+fn setup_signature_with(areas: [Vec<u8>; 2]) -> Vec<Node> {
+    let mut body = vec![4, 0x13, 27, 8];
+    for subpackets in areas {
+        body.extend((subpackets.len() as u16).to_be_bytes());
+        body.extend(subpackets);
+    }
+    body.extend([0xff; 66]);
+    setup_dump(&setup_packet(2, &body), None)
 }
 
 fn assert_covers(node: &Node, expected: Range<usize>) {
@@ -243,7 +266,7 @@ fn session_key_reveals_the_message() {
 fn session_key_reveals_a_message_for_two_recipients() {
     assert_dump_covers(V4_TWO_RECIPIENTS, Some(TWO_RECIPIENTS_SESSION_KEY));
     let dump = setup_dump(V4_TWO_RECIPIENTS, Some(TWO_RECIPIENTS_SESSION_KEY));
-    let recipients = find(&dump, "Public-Key Encrypted Session Key");
+    let recipients = find(&dump, "Public Key Encrypted Session Key");
     assert_eq!(recipients.len(), 2);
     assert!(text(recipients[0]).contains("1D777619BE310D79"));
     assert!(text(recipients[1]).contains("9185878E4FCD74C0"));
@@ -406,6 +429,131 @@ fn signed_text_agrees_with_rpgp() {
             .replace("\\r", "");
         assert_eq!(shown, format!("\"{expected}\""));
     }
+}
+
+#[test]
+fn unhashed_subpackets_cannot_replace_the_signed_ones() {
+    let signed: [(u8, &[u8]); 2] = [(2, &[0x65, 0, 0, 0]), (16, &[0x11; 8])];
+    let forged: [(u8, &[u8]); 2] = [(2, &[0x10, 0, 0, 0]), (33, &[4; 21])];
+    let dump = setup_signature(&signed, &forged);
+    assert_eq!(
+        text(find(&dump, "Signature")[0]),
+        "v4, positive certification, by 1111111111111111, 2023-09-12"
+    );
+
+    let dump = setup_signature(&[], &forged);
+    assert_eq!(
+        text(find(&dump, "Signature")[0]),
+        "v4, positive certification, by 0404040404040404"
+    );
+}
+
+#[test]
+fn every_key_server_preference_is_shown() {
+    for (flags, expected) in [
+        (&[0x80][..], "no modify"),
+        (&[0x81], "unknown bit 0, no modify"),
+        (&[0x80, 1], "no modify, unknown bit 8"),
+    ] {
+        let dump = setup_signature(&[(23, flags)], &[]);
+        assert_eq!(text(find(&dump, "Key server preferences")[0]), expected);
+    }
+}
+
+#[test]
+fn sensitive_revocation_key_is_marked() {
+    for (class, expected) in [(0x80, "11 RSA"), (0xc0, "11 RSA, sensitive")] {
+        let value = [&[class, 1][..], &[0x11; 20]].concat();
+        let dump = setup_signature(&[(12, &value)], &[]);
+        assert!(text(find(&dump, "Revocation key")[0]).ends_with(expected));
+    }
+}
+
+#[test]
+fn longer_subpacket_length_than_needed_is_shown() {
+    let short = vec![5, 2, 0x65, 0, 0, 0];
+    let long = vec![255, 0, 0, 0, 5, 2, 0x65, 0, 0, 0];
+    for (subpacket, expected) in [(short, ""), (long, "length in 5 bytes")] {
+        let dump = setup_signature_with([subpacket, Vec::new()]);
+        assert_eq!(find(&dump, "Created")[0].aside, expected);
+    }
+}
+
+#[test]
+fn image_starts_where_its_header_ends() {
+    for (header, len) in [([16, 0, 1, 1], 16), ([20, 0, 2, 9], 20)] {
+        let mut body = vec![1 + len as u8 + 3, 1];
+        body.extend(header);
+        body.resize(2 + len, 0);
+        body.extend([0xff, 0xd8, 0xff]);
+        let dump = setup_dump(&setup_packet(17, &body), None);
+        assert_eq!(find(&dump, "Data")[0].span, 4 + len..7 + len);
+        let format = find(&dump, "Format").into_iter().map(text);
+        let expected = if len == 16 { vec!["JPEG (1)"] } else { vec![] };
+        assert_eq!(format.collect::<Vec<_>>(), expected);
+    }
+}
+
+#[test]
+fn short_first_chunk_is_reported() {
+    for (exponent, warning_count) in [(8, 1), (9, 0)] {
+        let len = 1 << exponent;
+        let mut packet = vec![0xc0 | 11, 0xe0 | exponent, b'b'];
+        packet.resize(2 + len, 0);
+        packet.extend([1, 0]);
+        let dump = setup_dump(&packet, None);
+        let literal = find(&dump, "Literal Data")[0];
+        assert!(literal.aside.ends_with(&format!("the first of {len}")));
+        assert_eq!(warnings(&dump).len(), warning_count);
+        assert_eq!(
+            PacketParser::new(&packet[..]).next().unwrap().is_err(),
+            warning_count == 1
+        );
+    }
+}
+
+#[test]
+fn legacy_and_regular_25519_keys_agree_with_rpgp() {
+    let (legacy, _) = SignedPublicKey::from_armor_single(V4_PUBLIC_KEY).unwrap();
+    let PublicParams::EdDSALegacy(EddsaLegacyPublicParams::Ed25519 { key: signing }) =
+        legacy.primary_key.public_params()
+    else {
+        panic!("the primary key has another algorithm");
+    };
+    let PublicParams::ECDH(ecdh) = legacy.public_subkeys[0].key.public_params() else {
+        panic!("the subkey has another algorithm");
+    };
+    let EcdhPublicParamsCurve::Curve25519Legacy { p: encryption } = &ecdh.curve_params else {
+        panic!("the subkey has another curve");
+    };
+    let dump = setup_dump(V4_PUBLIC_KEY, None);
+    let points = find(&dump, "Point");
+    for (point, expected) in points
+        .iter()
+        .zip([signing.as_bytes(), encryption.as_bytes()])
+    {
+        assert_eq!(point.aside, "native, with prefix 40");
+        let bytes = dump[0].buffer.as_deref().unwrap();
+        assert_eq!(
+            &bytes[point.children.last().unwrap().span.clone()],
+            expected
+        );
+        assert_eq!(bytes[point.span.start + 2], 0x40);
+    }
+    assert_eq!(points.len(), 2);
+
+    let (regular, _) = SignedSecretKey::from_armor_single(V6_SECRET_KEY).unwrap();
+    let PublicParams::Ed25519(signing) = regular.primary_key.public_params() else {
+        panic!("the primary key has another algorithm");
+    };
+    let PublicParams::X25519(encryption) = regular.secret_subkeys[0].key.public_params() else {
+        panic!("the subkey has another algorithm");
+    };
+    let dump = setup_dump(V6_SECRET_KEY, None);
+    let bytes = dump[0].buffer.as_deref().unwrap();
+    let key = |label| &bytes[find(&dump, label)[0].span.clone()];
+    assert_eq!(key("Ed25519 key"), signing.key.as_bytes());
+    assert_eq!(key("X25519 key"), encryption.key.as_bytes());
 }
 
 #[test]

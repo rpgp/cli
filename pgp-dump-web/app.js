@@ -644,8 +644,8 @@ function dissect({ password, key } = enteredSecrets(), place = "status") {
   selected = 0;
   hovered = null;
   const canUse = (label) => rows.some((row) => row.label === label);
-  const hasLock = canUse("Symmetric-Key Encrypted Session Key") || canUse("Encrypted secret key");
-  const hasEncryptedData = rows.some((row) => /Encrypted.* Data$|^Encrypted Data$/.test(row.label));
+  const hasLock = canUse("Symmetric Key Encrypted Session Key") || canUse("Encrypted secret key");
+  const hasEncryptedData = rows.some((row) => /Encrypted.* Data$/.test(row.label));
   $("password-label").hidden = !hasLock;
   $("session-key-label").hidden = !hasEncryptedData;
   $("secrets").hidden = !hasLock && !hasEncryptedData;

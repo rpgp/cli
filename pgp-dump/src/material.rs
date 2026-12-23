@@ -50,7 +50,8 @@ pub fn secret_key(algorithm: u8) -> Option<&'static [Part]> {
     Some(match algorithm {
         1..=3 => &[Mpi("d"), Mpi("p"), Mpi("q"), Mpi("u")],
         16 | 17 | 20 => &[Mpi("x")],
-        18 | 19 | 22 => &[Mpi("Secret scalar")],
+        18 | 19 => &[Mpi("Secret scalar")],
+        22 => &[Mpi("Ed25519 secret")],
         25 => &[Bytes("X25519 secret", 32)],
         26 => &[Bytes("X448 secret", 56)],
         27 => &[Bytes("Ed25519 secret", 32)],
@@ -67,8 +68,9 @@ pub fn secret_key(algorithm: u8) -> Option<&'static [Part]> {
 
 pub fn signature(algorithm: u8) -> Option<&'static [Part]> {
     Some(match algorithm {
-        1..=3 => &[Mpi("s")],
-        16 | 17 | 19 | 20 | 22 => &[Mpi("r"), Mpi("s")],
+        1..=3 => &[Mpi("m^d mod n")],
+        16 | 17 | 19 | 20 => &[Mpi("r"), Mpi("s")],
+        22 => &[Mpi("R"), Mpi("S")],
         27 => &[Bytes("Ed25519 signature", 64)],
         28 => &[Bytes("Ed448 signature", 114)],
         30 => &[
@@ -119,7 +121,7 @@ impl Fields<'_> {
                 Point(label) => self.point(label)?,
                 Bytes(label, len) => self.hex(label, *len)?,
                 Curve => self.curve()?,
-                Kdf => self.section("Key derivation", 1, |fields| {
+                Kdf => self.section("KDF parameters", 1, |fields| {
                     fields.byte("Reserved", |byte| byte.to_string())?;
                     fields.byte("Hash", names::with_id(names::hash))?;
                     fields.byte("Cipher", names::with_id(names::cipher))?;

@@ -21,22 +21,22 @@ pub fn list(ids: &[u8], table: Table) -> String {
 
 pub fn packet(tag: u8) -> &'static str {
     match tag {
-        1 => "Public-Key Encrypted Session Key",
+        1 => "Public Key Encrypted Session Key",
         2 => "Signature",
-        3 => "Symmetric-Key Encrypted Session Key",
+        3 => "Symmetric Key Encrypted Session Key",
         4 => "One-Pass Signature",
         5 => "Secret Key",
         6 => "Public Key",
         7 => "Secret Subkey",
         8 => "Compressed Data",
-        9 => "Encrypted Data",
+        9 => "Symmetrically Encrypted Data",
         10 => "Marker",
         11 => "Literal Data",
         12 => "Trust",
         13 => "User ID",
         14 => "Public Subkey",
         17 => "User Attribute",
-        18 => "Encrypted and Integrity Protected Data",
+        18 => "Symmetrically Encrypted and Integrity Protected Data",
         19 => "Modification Detection Code",
         20 => "OCB Encrypted Data",
         21 => "Padding",
@@ -54,9 +54,11 @@ pub fn public_key_algorithm(id: u8) -> Option<&'static str> {
         17 => "DSA",
         18 => "ECDH",
         19 => "ECDSA",
-        20 => "Elgamal encrypt and sign",
+        20 => "Elgamal encrypt or sign",
         21 => "Diffie-Hellman",
-        22 => "EdDSA legacy",
+        22 => "EdDSALegacy",
+        23 => "AEDH",
+        24 => "AEDSA",
         25 => "X25519",
         26 => "X448",
         27 => "Ed25519",
@@ -172,11 +174,12 @@ pub fn subpacket(id: u8) -> &'static str {
         2 => "Created",
         3 => "Expires after",
         4 => "Exportable",
-        5 => "Trust",
+        5 => "Trust signature",
         6 => "Regular expression",
         7 => "Revocable",
         9 => "Key expires after",
-        11 => "Preferred ciphers",
+        10 => "Placeholder",
+        11 => "Preferred ciphers for v1 SEIPD",
         12 => "Revocation key",
         16 => "Issuer key ID",
         20 => "Notation",
@@ -188,13 +191,13 @@ pub fn subpacket(id: u8) -> &'static str {
         26 => "Policy URI",
         27 => "Key flags",
         28 => "Signer's user ID",
-        29 => "Revocation reason",
+        29 => "Reason for revocation",
         30 => "Features",
         31 => "Signature target",
         32 => "Embedded signature",
         33 => "Issuer fingerprint",
         34 => "Preferred AEAD modes",
-        35 => "Intended recipient",
+        35 => "Intended recipient fingerprint",
         37 => "Attested certifications",
         38 => "Key block",
         39 => "Preferred AEAD ciphersuites",
@@ -210,6 +213,14 @@ pub fn revocation_reason(id: u8) -> Option<&'static str> {
         2 => "compromised",
         3 => "retired",
         32 => "user ID no longer valid",
+        100..=110 => "private",
+        _ => return None,
+    })
+}
+
+pub fn image_format(id: u8) -> Option<&'static str> {
+    Some(match id {
+        1 => "JPEG",
         100..=110 => "private",
         _ => return None,
     })
@@ -241,7 +252,9 @@ const KEY_FLAGS: &[&str] = &[
     "timestamp",
 ];
 
-const FEATURES: &[&str] = &["SEIPDv1", "OCB", "v5 keys", "SEIPDv2"];
+const FEATURES: &[&str] = &["v1 SEIPD", "OCB", "v5 keys", "v2 SEIPD"];
+
+const KEY_SERVER_PREFERENCES: &[&str] = &["", "", "", "", "", "", "", "no modify"];
 
 pub fn key_flags(bytes: &[u8]) -> String {
     flags(bytes, KEY_FLAGS)
@@ -252,10 +265,7 @@ pub fn features(bytes: &[u8]) -> String {
 }
 
 pub fn key_server_preferences(bytes: &[u8]) -> String {
-    match bytes.first() {
-        Some(0x80) => "no modify".into(),
-        _ => flags(bytes, &[]),
-    }
+    flags(bytes, KEY_SERVER_PREFERENCES)
 }
 
 /// Lists the bits that are set, starting from the least significant bit of the first byte.

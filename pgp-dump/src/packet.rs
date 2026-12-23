@@ -23,6 +23,9 @@ use crate::{
 /// Packets can contain themselves, so nesting needs a limit.
 const MAX_DEPTH: usize = 16;
 
+/// The least data the first chunk of a packet can have.
+const MIN_FIRST_CHUNK: u32 = 512;
+
 /// The most data to decompress, over all packets together.
 const MAX_DECOMPRESSED: u64 = 256 << 20;
 
@@ -111,6 +114,10 @@ impl Context<'_> {
         if frame.missing > 0 {
             let text = format!("the packet is {} bytes short", frame.missing);
             node.children.push(Node::new_warning("Truncated", text));
+        } else if let PacketLength::Partial(..MIN_FIRST_CHUNK) = frame.header.packet_length() {
+            let text = format!("the first chunk is shorter than {MIN_FIRST_CHUNK} bytes");
+            node.children
+                .push(Node::new_warning("rPGP rejects this", text));
         } else if !matches!(
             frame.header.tag(),
             Tag::UnassignedNonCritical(_) | Tag::Experimental(_)
@@ -294,8 +301,10 @@ impl Frame {
             }
             None => text += &format!("{header_len}+{} bytes", self.body.len()),
         }
-        if self.header.packet_length() == PacketLength::Indeterminate {
-            text += ", no length";
+        match self.header.packet_length() {
+            PacketLength::Fixed(_) => {}
+            PacketLength::Partial(len) => text += &format!(", the first of {len}"),
+            PacketLength::Indeterminate => text += ", no length",
         }
         if self.header.version() == PacketHeaderVersion::Old {
             text += ", legacy";
