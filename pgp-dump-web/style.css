@@ -77,6 +77,9 @@ h1 {
 }
 
 h1 a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: inherit;
   text-decoration: none;
 }
