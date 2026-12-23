@@ -2,6 +2,12 @@
 
 Shows what is inside OpenPGP data: keys, signatures and messages, armored or not.
 
+## Install
+
+```console
+$ cargo install pgp-dump
+```
+
 ## Print a dump
 
 ```console

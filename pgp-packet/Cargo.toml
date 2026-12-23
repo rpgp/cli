@@ -8,4 +8,7 @@ homepage = "https://github.com/rpgp/cli"
 readme = "README.md"
 resolver = "2"
 
+[package.metadata.release]
+release = false
+
 [dependencies]

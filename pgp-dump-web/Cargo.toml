@@ -9,6 +9,9 @@ homepage = "https://github.com/rpgp/cli"
 readme = "README.md"
 publish = false
 
+[package.metadata.release]
+release = false
+
 [lib]
 crate-type = ["cdylib"]
 

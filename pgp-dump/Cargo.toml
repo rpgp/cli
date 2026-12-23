@@ -5,8 +5,10 @@ edition = "2024"
 rust-version = "1.89"
 description = "Inspect OpenPGP data, packet by packet and byte by byte"
 license = "MIT OR Apache-2.0"
-homepage = "https://github.com/rpgp/cli"
+repository = "https://github.com/rpgp/cli"
 readme = "README.md"
+keywords = ["pgp", "gpg", "openpgp", "packet", "dump"]
+categories = ["command-line-utilities", "cryptography"]
 
 [dependencies]
 anstyle = "1"
