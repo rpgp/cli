@@ -9,6 +9,7 @@ repository = "https://github.com/rpgp/cli"
 readme = "README.md"
 keywords = ["pgp", "gpg", "openpgp", "packet", "json"]
 categories = ["encoding", "cryptography"]
+exclude = ["tests"]
 
 [dependencies]
 base64 = "0.22"
