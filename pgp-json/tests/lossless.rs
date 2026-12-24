@@ -140,6 +140,27 @@ fn packets_of_librepgp_have_a_body() {
 }
 
 #[test]
+fn secret_keys_with_the_s2k_type_of_gnupg_have_a_body() {
+    let public_key = [&[4, 0, 0, 0, 0, 27][..], &[2; 32]].concat();
+    for mode in [&[1][..], &[2, 2, 7, 7]] {
+        let body = [&public_key[..], &[254, 9, 101, 8], b"GNU", mode].concat();
+        let packet = first_packet(&[&[0xc5, body.len() as u8], &body[..]].concat());
+        assert_eq!(packet["body"], octets_to_json(&body));
+    }
+}
+
+#[test]
+fn elgamal_signatures_have_key_material_with_a_body() {
+    let material = [0, 1, 1, 0, 1, 1];
+    for (algorithm, has_body) in [(16, true), (17, false), (20, true)] {
+        let body = [&[4, 0, algorithm, 8, 0, 0, 0, 0, 0, 0][..], &material].concat();
+        let packet = first_packet(&[&[0xc2, body.len() as u8], &body[..]].concat());
+        assert_eq!(packet["algorithm"]["code"], algorithm);
+        assert_eq!(packet["signature"].get("body").is_some(), has_body);
+    }
+}
+
+#[test]
 fn subpackets_of_librepgp_have_a_body() {
     for id in [34, 37, 38] {
         let area = [2, id, 2];

@@ -398,16 +398,17 @@ mod tests {
         // Headers have no row, integers are not split in the JSON, and short objects such as
         // armor share a line.
         let only_in_one = ["3.2", "3.7.1", "4", "4.2", "6.1", "6.2.2", "7", "11.2"];
-        let with_ocb_packets = ["gnupg-ocb.asc", "v4-signed-encrypted.asc"];
-        let only_in_rows = ["9.3", "9.6"];
         for (name, data) in setup_fixtures() {
+            let only_in_rows: &[&str] = match &*name {
+                "gnupg-ocb.asc" | "v4-signed-encrypted.asc" => &["9.3", "9.6"],
+                "v4-stub-key.asc" => &["5.5.5.5"],
+                _ => &[],
+            };
             let (rows, lines) = sections_of_rows_and_lines(&name, &data);
             let collect = |sections: Vec<Sections>| {
                 let sections = sections.into_iter().map(|sections| sections.rfc);
                 let sections = sections.filter(|(_, number)| {
-                    let is_in_body =
-                        with_ocb_packets.contains(&&*name) && only_in_rows.contains(number);
-                    !only_in_one.contains(number) && !is_in_body
+                    !only_in_one.contains(number) && !only_in_rows.contains(number)
                 });
                 sections.collect::<BTreeSet<_>>()
             };

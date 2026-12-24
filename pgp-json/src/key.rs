@@ -9,7 +9,7 @@ use crate::{
     data::nonce_len,
     error::{Error, Result},
     material, names,
-    string_to_key::{GNUPG_EXTENSION, string_to_key},
+    string_to_key::string_to_key,
     transcoder::{Len, Transcoder},
     value,
 };
@@ -72,7 +72,6 @@ pub fn secret(packet: &mut Transcoder<'_>) -> Result {
 fn parameters(protection: &mut Transcoder<'_>, version: u8, usage: u8) -> Result {
     let mut cipher = usage;
     let mut aead = None;
-    let mut s2k = None;
     if version == 6 && usage == 255 {
         return Err(Error::Unsupported("version 6 has no usage 255"));
     }
@@ -81,19 +80,13 @@ fn parameters(protection: &mut Transcoder<'_>, version: u8, usage: u8) -> Result
         if usage == 253 {
             aead = Some(protection.code("aead", names::aead)?);
         }
-        let mut specifier = |protection: &mut Transcoder<'_>| {
-            protection.object("s2k", |specifier| {
-                s2k = Some(string_to_key(specifier)?);
-                Ok(())
-            })
-        };
         if version == 6 {
-            protection.counted(1, specifier)?;
+            protection.counted(1, |protection| protection.object("s2k", string_to_key))?;
         } else {
-            specifier(protection)?;
+            protection.object("s2k", string_to_key)?;
         }
     }
-    if usage != 0 && s2k != Some(GNUPG_EXTENSION) {
+    if usage != 0 {
         let len = match aead {
             Some(aead) => nonce_len(aead)?,
             None => block_len(cipher)?,

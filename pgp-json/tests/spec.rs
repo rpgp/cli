@@ -196,6 +196,19 @@ fn values_that_give_no_octets_are_ignored() {
 }
 
 #[test]
+fn packets_without_a_header_keep_their_content() {
+    let mut document = setup_certificate();
+    let octets = encode(&document).unwrap();
+    for packet in document["packets"].as_array_mut().unwrap() {
+        packet.as_object_mut().unwrap().shift_remove("header");
+    }
+    let encoded = encode(&document).unwrap();
+    assert_ne!(encoded, octets);
+    let decoded = serde_json::to_value(Document::new(Packets::new(&encoded))).unwrap();
+    assert_eq!(decoded, document);
+}
+
+#[test]
 fn identifiers_can_have_uppercase_digits() {
     let document = setup_certificate();
     let key_id = &document["packets"][2]["unhashedSubpackets"][0]["keyId"];

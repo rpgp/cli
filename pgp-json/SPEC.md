@@ -61,16 +61,16 @@ Numbers are decimal, unless they start with `0x`. Lengths and sizes are numbers 
 
 ### 1.3 Sources
 
-[RFC 9580] defines the packets, their fields, the ASCII armor, and the registries of all codes ([IANA]). These parts are from elsewhere:
+[RFC 9580] defines the packets, their fields, the ASCII armor, and the registries of all codes ([IANA]). Two parts are from other documents:
 
-| Part | Defined in |
-| --- | --- |
-| Version 2 of keys, signatures and Public Key Encrypted Session Key packets | Section 5.5.2 of [RFC 4880] for keys. Here, every version 2 packet has the layout of version 3 |
-| Algorithms 30 to 36 | [RFC 9980] |
-| Signatures of the algorithms 16 and 20 | Section 7.3. [RFC 2440] allows signatures with the algorithm 20, but does not define their fields. The algorithm 16 is only for encryption |
-| S2K type 101 | [GNUPG] |
+- **Algorithms 30 to 36** are from [RFC 9980].
+- **Version 2** of keys is from section 5.5.2 of [RFC 4880]. Here, version 2 of every packet has the layout of version 3.
 
-Version 5 of keys, signatures and Symmetric Key Encrypted Session Key packets, the packet type 20, and the subpackets 34, 37 and 38 are from [LibrePGP]. That document is a draft and can still change. These parts therefore have no members here, and always have a `body` (section 4.2).
+Only parts that an RFC defines have members in this format. These parts are in use, but always have a `body` (section 4.2):
+
+- **[LibrePGP]:** version 5 of keys, signatures and Symmetric Key Encrypted Session Key packets, the packet type 20, and the subpackets 34, 37 and 38.
+- **GnuPG:** Secret Key and Secret Subkey packets with the S2K type 101, whose secret key is missing or on a smart card.
+- **Elgamal signatures:** the key material of signatures with the algorithms 16 and 20.
 
 ### 1.4 Existing formats
 
@@ -211,6 +211,8 @@ These rules apply:
 - **Indeterminate length.** Such a packet extends to the end of the block, so it is the last entry of `packets`.
 - **Partial body lengths.** Each entry of `partialBodyLengths` is a power of two from 1 to 1073741824. Together, they are not longer than the body. The last part holds what the others leave, and `lengthSize` is the size of its length. Only the OpenPGP format has partial body lengths.
 
+`header` says nothing about the content of a packet. Fingerprints, and signatures over keys and user IDs, do not depend on it. It is there because the format keeps every octet. A program that does not need the same octets can remove it, and the packet then has the default header.
+
 ### 4.2 Body
 
 Three kinds of objects have either their own members or a `body` with the type base64:
@@ -340,7 +342,7 @@ These packets have all members of a public key (section 5.5), and the following 
 | `cipher` | code | usage 253 to 255 | The symmetric cipher. For the usages 1 to 252, the usage octet is the cipher |
 | `aead` | code | usage 253 | The AEAD algorithm |
 | `s2k` | object | usage 253 to 255 | How the key is derived from the password (section 5.12) |
-| `iv` | base64 | with encryption, except S2K type 101 | The initialization vector |
+| `iv` | base64 | with encryption | The initialization vector |
 
 These rules apply:
 
@@ -396,21 +398,18 @@ An `s2k` object describes how a key is derived from a password. If a specifier d
 
 | Member | Type | S2K types | Meaning |
 | --- | --- | --- | --- |
-| `type` | code | all | 0, 1, 3, 4 or 101 |
-| `hash` | code | 0, 1, 3, 101 | The hash algorithm |
+| `type` | code | all | 0, 1, 3 or 4 |
+| `hash` | code | 0, 1, 3 | The hash algorithm |
 | `salt` | base64 | 1, 3, 4 | The salt: 16 octets for type 4, or else 8 |
 | `octetCount` | number | 3 | How many octets are hashed, computed from the count octet |
 | `passes` | number | 4 | The number of passes, from 0 to 255 |
 | `parallelism` | number | 4 | The degree of parallelism, from 0 to 255 |
 | `memoryKiB` | number | 4 | The memory in KiB: a power of two from 1 to 2147483648 |
-| `mode` | code | 101 | 1 if the secret key is missing, or 2 if it is on a smart card |
-| `serialNumber` | hex | 101 with mode 2 | The serial number of the smart card, 0 to 255 octets |
 
 These rules apply:
 
 - **Octet count.** The field is one octet c, and `octetCount` is `(16 + (c mod 16)) * 2^((c div 16) + 6)`, where `div` is the division without a remainder. The values are from 1024 to 65011712, and each of them has exactly one octet.
 - **Memory.** The field is one octet m from 0 to 31, and `memoryKiB` is `2^m`.
-- **Type 101.** This type is an extension of GnuPG for secret keys that are stored elsewhere ([GNUPG]). After the hash algorithm, it has the three octets `GNU` and the mode. In mode 2, a count of one octet and the serial number follow.
 
 ### 5.13 Sizes of initialization vectors
 
@@ -543,7 +542,7 @@ The members of the algorithms 25 to 36 have the same names as in a public key, b
 | Algorithms | Members |
 | --- | --- |
 | RSA (1, 2, 3) | `s` (MPI) |
-| Elgamal (16, 20), DSA (17), ECDSA (19), EdDSALegacy (22) | `r` (MPI), `s` (MPI) |
+| DSA (17), ECDSA (19), EdDSALegacy (22) | `r` (MPI), `s` (MPI) |
 | Ed25519 (27) | `ed25519` (64 octets) |
 | Ed448 (28) | `ed448` (114 octets) |
 | ML-DSA-65+Ed25519 (30) | `ed25519` (64 octets), `mlDsa65` (3309 octets) |
@@ -638,21 +637,18 @@ This document has no actions for IANA. The media type `application/json` applies
 ### 11.2 Informative references
 
 - [EXAMPLES]: Examples, the file `examples.md` next to this document
-- [GNUPG]: The GNU Privacy Guard, file `doc/DETAILS`, section "GNU extensions to the S2K algorithm"
 - [GPGPDUMP]: gpgpdump, an OpenPGP packet visualizer
 - [HKP]: OpenPGP HTTP Keyserver Protocol, draft-ietf-openpgp-hkp-02, November 2026, work in progress
 - [HOCKEYPUCK]: Hockeypuck, an OpenPGP keyserver
 - [IANA]: OpenPGP registries, Internet Assigned Numbers Authority
 - [INVALID]: Invalid documents, the file `invalid-documents.md` next to this document
 - [LibrePGP]: LibrePGP Message Format, draft-koch-librepgp-06, September 2026, work in progress
-- [RFC 2440]: OpenPGP Message Format, November 1998
 - [RFC 4880]: OpenPGP Message Format, November 2007
 - [RFC 8610]: Concise Data Definition Language (CDDL), June 2019
 - [RNP]: RNP, an OpenPGP library and command line program
 - [SCHEMA]: Schema for documents, the file `schema.cddl` next to this document
 
 [EXAMPLES]: https://github.com/rpgp/cli/blob/main/pgp-json/examples.md
-[GNUPG]: https://gnupg.org/
 [GPGPDUMP]: https://github.com/goark/gpgpdump
 [HKP]: https://datatracker.ietf.org/doc/draft-ietf-openpgp-hkp/
 [HOCKEYPUCK]: https://github.com/hockeypuck/hockeypuck
@@ -661,7 +657,6 @@ This document has no actions for IANA. The media type `application/json` applies
 [LibrePGP]: https://datatracker.ietf.org/doc/draft-koch-librepgp/
 [RFC 1034]: https://www.rfc-editor.org/rfc/rfc1034
 [RFC 2119]: https://www.rfc-editor.org/rfc/rfc2119
-[RFC 2440]: https://www.rfc-editor.org/rfc/rfc2440
 [RFC 3339]: https://www.rfc-editor.org/rfc/rfc3339
 [RFC 3629]: https://www.rfc-editor.org/rfc/rfc3629
 [RFC 4648]: https://www.rfc-editor.org/rfc/rfc4648

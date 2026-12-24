@@ -169,25 +169,19 @@ secret-key = (
 no-protection = { usage: code-of<0> }
 locked-key = (protection: protection, encryptedSecretKey: base64)
 
-; With the S2K type 101, there is no IV.
 protection =
     { usage: code-of<1..4>, iv: sized<8> }
   / { usage: code-of<7..13>, iv: sized<16> }
-  / { usage: code-of<(254 / 255)>, cipher-iv, s2k: password-s2k }
-  / { usage: code-of<253>, cipher: code, aead-iv, s2k: password-s2k }
-  / { usage: code-of<253..255>, cipher: code, ? aead: code, s2k: gnupg-s2k }
+  / { usage: code-of<(254 / 255)>, cipher-iv, s2k: s2k }
+  / { usage: code-of<253>, cipher: code, aead-iv, s2k: s2k }
 cipher-iv = (cipher: code-of<1..4>, iv: sized<8> // cipher: code-of<7..13>, iv: sized<16>)
 
-s2k = password-s2k / gnupg-s2k
-password-s2k =
+s2k =
     { type: code-of<0>, hash: code }
   / { type: code-of<1>, hash: code, salt: sized<8> }
   / { type: code-of<3>, hash: code, salt: sized<8>, octetCount: 1024..65011712 }
   / { type: code-of<4>, salt: sized<16>, passes: uint8, parallelism: uint8, memoryKiB: memory }
 memory = power-of-two / 2147483648
-gnupg-s2k =
-    { type: code-of<101>, hash: code, mode: code-of<1> }
-  / { type: code-of<101>, hash: code, mode: code-of<2>, serialNumber: hex }
 
 ; --- Subpackets (section 6) ---
 
@@ -291,7 +285,7 @@ secret-material = rsa-secret / dl-secret / ec-secret / x25519-key / x448-key
 
 signature-value = (
      algorithm: code-of<(1 / 2 / 3)>, signature: { s: mpi } / opaque
-  // algorithm: code-of<(16 / 17 / 19 / 20 / 22)>, signature: { r: mpi, s: mpi } / opaque
+  // algorithm: code-of<(17 / 19 / 22)>, signature: { r: mpi, s: mpi } / opaque
   // algorithm: code-of<27>, signature: { ed25519: sized<64> } / opaque
   // algorithm: code-of<28>, signature: { ed448: sized<114> } / opaque
   // algorithm: code-of<30>, signature: { ed25519: sized<64>, mlDsa65: sized<3309> } / opaque

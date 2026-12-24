@@ -232,15 +232,6 @@ pub fn protection(id: u8) -> Option<&'static str> {
     })
 }
 
-/// Returns why a secret key is missing, for the S2K type of GnuPG.
-pub fn missing_key(id: u8) -> Option<&'static str> {
-    Some(match id {
-        1 => "secret key is missing",
-        2 => "secret key is on a card",
-        _ => return None,
-    })
-}
-
 pub const KEY_FLAGS: &[&str] = &[
     "certify",
     "sign",

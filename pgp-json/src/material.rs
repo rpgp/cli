@@ -62,7 +62,7 @@ pub fn secret_key(algorithm: u8) -> Option<&'static [Part]> {
 pub fn signature(algorithm: u8) -> Option<&'static [Part]> {
     Some(match algorithm {
         1..=3 => &[Mpi("s")],
-        16 | 17 | 19 | 20 | 22 => &[Mpi("r"), Mpi("s")],
+        17 | 19 | 22 => &[Mpi("r"), Mpi("s")],
         27 => &[Octets("ed25519", 64)],
         28 => &[Octets("ed448", 114)],
         30 => &[Octets("ed25519", 64), Octets("mlDsa65", 3309)],
