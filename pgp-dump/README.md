@@ -32,6 +32,7 @@ The first line of a packet sums it up. The fields below add what the summary lea
 | `--hex`, `-x` | Shows the bytes of every field next to it |
 | `--full`, `-f` | Shows every field, with long values in full |
 | `--mpis`, `-m` | Shows the parts of multiprecision integers (MPIs), and all of their digits |
+| `--no-offsets` | Leaves out where packets start, so that dumps are easier to compare |
 | `--session-key`, `-k` | Decrypts the message, and shows the packets inside |
 | `--password`, `-p` | Asks for the password of a message or a secret key, and decrypts it |
 
@@ -46,6 +47,23 @@ $ pgp-dump --interactive key.asc
 The arrow keys move through the packets and open them. Press `x` to show the bytes, with those of
 the selected field highlighted, or start with `--hex`. Press `m` to show the parts of MPIs, or start
 with `--mpis`. Press `?` for a list of all keys.
+
+## Compare files with Git
+
+Git can show the changes in OpenPGP files as a diff of their dumps. Set the command once:
+
+```console
+$ git config --global diff.openpgp.textconv "pgp-dump --full --no-offsets"
+```
+
+Then name the files in every repository that has some:
+
+```console
+$ printf '*.pgp diff=openpgp\n*.cert diff=openpgp\n' >> .gitattributes
+```
+
+This affects `git diff`, `git show` and `git log -p`. With `--full`, a change in the middle of a long
+value is visible. With `--no-offsets`, a new packet does not change the lines of the packets after it.
 
 ## Damaged data
 

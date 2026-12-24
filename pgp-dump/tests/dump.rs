@@ -1,4 +1,7 @@
-use std::ops::Range;
+use std::{
+    ops::Range,
+    process::{Command, Stdio},
+};
 
 use pgp::{
     composed::{
@@ -87,6 +90,7 @@ fn setup_text_with(input: &[u8], hex: bool, full: bool, mpis: bool) -> String {
         hex,
         full,
         mpis,
+        offsets: true,
         color: false,
         width: 120,
         secrets: &Secrets::default(),
@@ -575,12 +579,42 @@ fn packet_that_rpgp_rejects_is_still_dissected() {
 }
 
 #[test]
+fn packets_look_the_same_wherever_they_start_without_offsets() {
+    let render = |input: &[u8], offsets| {
+        let options = TextOptions {
+            hex: false,
+            full: true,
+            mpis: false,
+            offsets,
+            color: false,
+            width: 120,
+            secrets: &Secrets::default(),
+        };
+        let mut out = Vec::new();
+        write_block(&mut out, &split_blocks(input)[0], &options).unwrap();
+        String::from_utf8(out).unwrap()
+    };
+    let moved = [&setup_packet(13, b"Alice"), V4_SIGNED].concat();
+    assert!(render(&moved, false).ends_with(&render(V4_SIGNED, false)));
+    assert!(!render(&moved, true).ends_with(&render(V4_SIGNED, true)));
+}
+
+#[test]
+fn empty_input_does_not_fail() {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_pgp-dump"));
+    let output = command.stdin(Stdio::null()).output().unwrap();
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty());
+}
+
+#[test]
 fn text_with_bytes_shows_all_of_them() {
     let blocks = split_blocks(V6_SECRET_KEY);
     let options = TextOptions {
         hex: true,
         full: true,
         mpis: false,
+        offsets: true,
         color: false,
         width: 120,
         secrets: &Secrets::default(),
