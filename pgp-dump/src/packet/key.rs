@@ -74,7 +74,9 @@ pub fn secret(
         cipher = fields.byte("Cipher", names::with_id(names::cipher))?;
         if protection == 253 {
             let aead = fields.byte("AEAD mode", names::with_id(names::aead))?;
-            nonce_len = AeadAlgorithm::from(aead).nonce_size();
+            if version != 5 {
+                nonce_len = AeadAlgorithm::from(aead).nonce_size();
+            }
         }
         if version == 6 {
             fields.number("S2K length", 1, |len| names::count(len as usize, "byte"))?;
