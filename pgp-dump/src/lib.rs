@@ -16,9 +16,10 @@ pub use pgp::VERSION as RPGP_VERSION;
 pub use self::{
     armor::{Block, split_blocks},
     decrypt::{InvalidSessionKey, Secrets, SessionKey},
+    names::subpacket_label,
     node::{Kind, Node, Value},
     outline::{Entry, Outline},
-    packet::Packets,
+    packet::{Packets, write_json},
     text::{TextOptions, write_block},
     version::VERSION,
 };

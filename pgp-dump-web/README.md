@@ -18,9 +18,15 @@ $ trunk build --release
 
 Every push to `main` deploys the page to GitHub Pages.
 
+## Specifications
+
+The page shows the sections of [RFC 9580](rfc/rfc9580.txt), [RFC 9980](rfc/rfc9980.txt) and the
+[JSON format](../pgp-json/SPEC.md) that are about the selected part. `src/sections.rs` says which ones.
+
 ## License
 
-This project is licensed under either of
+The files in `rfc` are unmodified copies from the [RFC Editor](https://www.rfc-editor.org). Their
+copyright notices apply to them. Everything else in this project is licensed under either of
 
  * Apache License, Version 2.0, ([LICENSE-APACHE](../LICENSE-APACHE) or
    http://www.apache.org/licenses/LICENSE-2.0)

@@ -1,0 +1,22 @@
+[package]
+name = "pgp-json"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Converts OpenPGP packets to JSON and back, without losing an octet"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rpgp/cli"
+readme = "README.md"
+keywords = ["pgp", "gpg", "openpgp", "packet", "json"]
+categories = ["encoding", "cryptography"]
+
+[dependencies]
+base64 = "0.22"
+derive_more = { version = "2", features = ["display", "error"] }
+hex = "0.4.3"
+humantime = "2"
+md-5 = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha1 = "0.11"
+sha2 = "0.11"

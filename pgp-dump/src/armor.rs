@@ -2,6 +2,8 @@
 
 use std::{borrow::Cow, iter::Peekable};
 
+use serde_json::{Map, Value as Json};
+
 use crate::{
     decrypt::Secrets,
     fields::be_number,
@@ -19,6 +21,8 @@ pub struct Block<'a> {
     pub armor: Option<String>,
     /// Armor headers, the checksum, and anything wrong with the armor.
     pub notes: Vec<Node>,
+    /// The armor in the JSON format.
+    pub(crate) armor_json: Option<Map<String, Json>>,
     pub bytes: Cow<'a, [u8]>,
 }
 
@@ -38,6 +42,7 @@ pub fn split_blocks(input: &[u8]) -> Vec<Block<'_>> {
         blocks.push(Block {
             armor: None,
             notes: Vec::new(),
+            armor_json: None,
             bytes: input.into(),
         });
     }
@@ -85,9 +90,15 @@ impl<'a> Block<'a> {
 
     fn dearmor(title: String, lines: &mut Peekable<impl Iterator<Item = &'a [u8]>>) -> Self {
         let mut notes = Vec::new();
+        let mut json = Map::from_iter([("type".into(), title.clone().into())]);
+        let mut headers = Vec::new();
         while let Some(line) = lines.next_if(|line| line.contains(&b':')) {
-            let header = escape(line.trim_ascii_end(), usize::MAX);
-            notes.push(Node::new_derived("Header", header));
+            let header = line.trim_ascii_end();
+            notes.push(Node::new_derived("Header", escape(header, usize::MAX)));
+            headers.push(String::from_utf8_lossy(header));
+        }
+        if !headers.is_empty() {
+            json.insert("headers".into(), headers.into());
         }
 
         let is_cleartext = title == "SIGNED MESSAGE";
@@ -106,11 +117,15 @@ impl<'a> Block<'a> {
         }
 
         if is_cleartext {
-            let text = Value::OwnedQuote(unescape_dashes(&body));
+            let text = unescape_dashes(&body);
+            let (name, value) = pgp_json::text_or_data(&text);
+            json.insert(name.into(), value);
+            let text = Value::OwnedQuote(text);
             notes.push(Node::new(Kind::Derived, "Text", text, 0..0));
             return Self {
                 armor: Some(title),
                 notes,
+                armor_json: Some(json),
                 bytes: Cow::Borrowed(&[]),
             };
         }
@@ -122,7 +137,9 @@ impl<'a> Block<'a> {
             notes.push(Node::new_warning("Armor", text));
         }
         if let Some(digits) = checksum {
-            let expected = be_number(&decode_base64(digits).0);
+            let (checksum, _) = decode_base64(digits);
+            json.insert("checksum".into(), pgp_json::octets_to_json(&checksum));
+            let expected = be_number(&checksum);
             let actual = crc24(&bytes);
             notes.push(if expected == actual {
                 Node::new_derived("Checksum", format!("{actual:06x}, correct"))
@@ -137,6 +154,7 @@ impl<'a> Block<'a> {
         Self {
             armor: Some(title),
             notes,
+            armor_json: Some(json),
             bytes: bytes.into(),
         }
     }

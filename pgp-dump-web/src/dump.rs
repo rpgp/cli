@@ -1,10 +1,18 @@
 //! The interface between the page and the library.
 
+use std::cell::OnceCell;
+
 use pgp_dump::{
     Kind, Node, Outline, Secrets, SessionKey, TextOptions, Value, split_blocks, write_block,
+    write_json,
 };
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
+
+use crate::{
+    path::{json_path, tree_path},
+    sections::Sections,
+};
 
 /// Longer values are cut off until the page asks for them.
 const MAX_VALUE_LEN: usize = 200;
@@ -32,6 +40,7 @@ pub struct Dump {
     input: Vec<u8>,
     secrets: Secrets,
     roots: Vec<Node>,
+    json: OnceCell<String>,
 }
 
 #[wasm_bindgen]
@@ -54,6 +63,7 @@ impl Dump {
             input,
             secrets,
             roots,
+            json: OnceCell::new(),
         })
     }
 
@@ -120,5 +130,34 @@ impl Dump {
             write_block(&mut out, block, &options)?;
         }
         Ok(String::from_utf8(out)?)
+    }
+
+    /// Returns what the command line tool prints with `--json`.
+    pub fn json(&self) -> Result<String, JsError> {
+        if let Some(json) = self.json.get() {
+            return Ok(json.clone());
+        }
+        let mut out = Vec::new();
+        for block in split_blocks(&self.input) {
+            write_json(&mut out, &block, &self.secrets, false)?;
+        }
+        let json = String::from_utf8(out)?;
+        Ok(self.json.get_or_init(|| json).clone())
+    }
+
+    /// Returns the sections of the standards about a row of the tree, as JSON.
+    #[wasm_bindgen(js_name = sectionsOfRow)]
+    pub fn sections_of_row(&self, row: usize) -> Result<String, JsError> {
+        let path = tree_path(&Outline::new(&self.roots), row);
+        let json = serde_json::to_string(&Sections::find(&path))?;
+        Ok(json)
+    }
+
+    /// Returns the sections of the standards about a line of the JSON, as JSON.
+    #[wasm_bindgen(js_name = sectionsOfLine)]
+    pub fn sections_of_line(&self, line: usize) -> Result<String, JsError> {
+        let path = json_path(&self.json()?, line);
+        let json = serde_json::to_string(&Sections::find(&path))?;
+        Ok(json)
     }
 }
