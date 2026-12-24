@@ -85,8 +85,16 @@ let selected = 0;
 let hovered = null;
 /** The bytes selected with the pointer, both ends included, and the column to copy them from. */
 let picked = null;
+/** The lines of the JSON, once something needs them. */
+let jsonLines = null;
+let selectedLine = 0;
+/** The specifications that were loaded, by the names of their files. */
+const documents = new Map();
+/** The place that the specification is scrolled to. */
+let shownSection = "";
 
 const tree = new LineList($("tree"), renderTreeLine, markCutValues);
+const json = new LineList($("json"), renderJsonLine);
 const bytes = new LineList($("bytes"), renderBytes);
 
 function element(tag, className, text) {
@@ -312,6 +320,7 @@ function select(index) {
   tree.scrollTo(lineOf(index), 1);
   $("tree").setAttribute("aria-activedescendant", `row-${index}`);
   showBytes();
+  showSection();
 }
 
 $("tree").addEventListener("click", (event) => {
@@ -371,6 +380,79 @@ $("tree").addEventListener("keydown", (event) => {
     actions[event.key]();
   }
 });
+
+// The JSON
+
+function renderJsonLine(index) {
+  const line = jsonLines[index];
+  const shown = line.length > MAX_SHOWN_LENGTH ? `${line.slice(0, MAX_SHOWN_LENGTH)}…` : line;
+  const node = element("div", "json-line", "");
+  let end = 0;
+  for (const { 0: string, index: start } of shown.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*"/g)) {
+    if (!shown.startsWith(": ", start + string.length)) continue;
+    node.append(shown.slice(end, start), element("span", "name", string));
+    end = start + string.length;
+  }
+  node.append(shown.slice(end));
+  node.dataset.index = index;
+  node.classList.toggle("selected", index === selectedLine && !$("specification").hidden);
+  return [node, index];
+}
+
+function selectLine(index) {
+  selectedLine = Math.max(0, Math.min(jsonLines.length - 1, index));
+  json.scrollTo(selectedLine, 1);
+  showSection();
+}
+
+$("json").addEventListener("click", (event) => {
+  const line = event.target.closest(".json-line");
+  // Dragging over text selects it.
+  if (line && !$("specification").hidden && getSelection().isCollapsed) selectLine(Number(line.dataset.index));
+});
+
+$("json").addEventListener("keydown", (event) => {
+  const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+  if (!step || $("specification").hidden || event.metaKey || event.ctrlKey || event.altKey) return;
+  event.preventDefault();
+  selectLine(selectedLine + step);
+});
+
+function isJsonShown() {
+  return $("show-json").ariaPressed === "true";
+}
+
+/** Shows either the packets or the JSON. */
+function updateFormat() {
+  const isJson = isJsonShown();
+  $("tree").hidden = isJson;
+  $("json").hidden = !isJson;
+  document.querySelectorAll(".for-packets").forEach((node) => (node.hidden = isJson));
+  updateSide();
+  if (isJson) {
+    jsonLines ??= dump.json().trimEnd().split("\n");
+    json.setCount(jsonLines.length);
+    showSection();
+  } else {
+    select(selected);
+  }
+}
+
+/** Shows what the checkboxes say next to the packets or the JSON. */
+function updateSide() {
+  $("details").hidden = isJsonShown() || !$("show-bytes").checked;
+  $("specification").hidden = !$("show-specification").checked;
+  $("side").hidden = $("divider").hidden = $("details").hidden && $("specification").hidden;
+}
+
+function setJsonShown(isShown) {
+  $("show-json").ariaPressed = $("show-format").ariaPressed = isShown;
+  $("show-packets").ariaPressed = $("show-rfc").ariaPressed = !isShown;
+  updateFormat();
+}
+
+$("show-packets").addEventListener("click", () => setJsonShown(false));
+$("show-json").addEventListener("click", () => setJsonShown(true));
 
 // The bytes
 
@@ -470,8 +552,11 @@ function describeBytes() {
 }
 
 $("show-bytes").addEventListener("change", () => {
-  $("details").hidden = $("divider").hidden = !$("show-bytes").checked;
+  updateSide();
   showBytes();
+  // The specification has more or less space now.
+  shownSection = "";
+  showSection();
   tree.scrollTo(lineOf(selected), 1);
 });
 
@@ -550,21 +635,110 @@ function copiedMessage() {
   return picked?.column === "characters" ? "Copied text." : "Copied bytes.";
 }
 
-// The divider between the tree and the bytes
+// The specifications
 
-/** Returns whether the bytes are below the tree, and not next to it. */
+/** Returns the text of a specification, with an element for every section. */
+async function loadDocument(file) {
+  const response = await fetch(file);
+  if (!response.ok) throw new Error(`${file} could not be loaded`);
+  const text = await response.text();
+  if (file.endsWith(".md")) {
+    const node = element("div", "markdown", "");
+    node.innerHTML = bindings.markdownToHtml(text);
+    return node;
+  }
+  const node = element("div", "rfc", "");
+  // Only headings start with a number at the start of a line.
+  for (const section of text.split(/^(?=\d+(?:\.\d+)*\.  \S)/m)) {
+    const part = element("pre", "", section);
+    part.dataset.section = section.match(/^[\d.]*(?=\.  )/)?.[0] ?? "";
+    node.append(part);
+  }
+  return node;
+}
+
+/** Returns the row of the tables below a heading that starts with a text. */
+function findTableRow(heading, text) {
+  for (let node = heading.nextElementSibling; node && !/^H\d$/.test(node.tagName); node = node.nextElementSibling) {
+    const row = [...node.querySelectorAll("tbody > tr")].find((row) => row.cells[0].textContent === text);
+    if (row) return row;
+  }
+}
+
+/** Shows what the chosen specification says about the selected row or line. */
+async function showSection() {
+  if (rows.length === 0 || $("specification").hidden) return;
+  const found = JSON.parse(isJsonShown() ? dump.sectionsOfLine(selectedLine) : dump.sectionsOfRow(selected));
+  const [rfc, number] = found.rfc;
+  const isRfc = $("show-rfc").ariaPressed === "true";
+  const file = isRfc ? `rfc/rfc${rfc}.txt` : "SPEC.md";
+  const section = isRfc ? `${file} ${number}` : `${file} ${found.json} ${found.json_row}`;
+  $("show-rfc").textContent = `RFC ${rfc}`;
+  // This is how GitHub turns headings into anchors.
+  const anchor = found.json.toLowerCase().replace(/[^\w\s-]/g, "").replaceAll(" ", "-");
+  $("open-section").href = isRfc
+    ? `https://www.rfc-editor.org/rfc/rfc${rfc}#section-${number}`
+    : `https://github.com/rpgp/cli/blob/main/pgp-json/SPEC.md#${anchor}`;
+  if (section === shownSection) return;
+  shownSection = section;
+  if (!documents.has(file)) documents.set(file, loadDocument(file));
+  let text;
+  try {
+    text = await documents.get(file);
+  } catch {
+    documents.delete(file);
+    shownSection = "";
+    return report("The specification could not be loaded.", true);
+  }
+  // Something else may have been selected in the meantime.
+  if (section !== shownSection) return;
+  if ($("document").firstChild !== text) $("document").replaceChildren(text);
+  text.querySelector(".current")?.classList.remove("current");
+  if (isRfc) {
+    const part = text.querySelector(`[data-section="${number}"]`);
+    part.classList.add("current");
+    $("document").scrollTop = part.offsetTop;
+  } else {
+    const heading = [...text.children].find((node) => /^H\d$/.test(node.tagName) && node.textContent === found.json);
+    const row = findTableRow(heading, found.json_row);
+    row?.classList.add("current");
+    $("document").scrollTop = heading.offsetTop;
+    row?.scrollIntoView({ block: "nearest" });
+  }
+}
+
+$("show-specification").addEventListener("change", () => {
+  updateSide();
+  if (isJsonShown()) json.scrollTo(selectedLine, 1);
+  else tree.scrollTo(lineOf(selected), 1);
+  showBytes();
+  showSection();
+});
+
+function setRfcShown(isShown) {
+  $("show-rfc").ariaPressed = isShown;
+  $("show-format").ariaPressed = !isShown;
+  showSection();
+}
+
+$("show-rfc").addEventListener("click", () => setRfcShown(true));
+$("show-format").addEventListener("click", () => setRfcShown(false));
+
+// The divider in front of the bytes and the specification
+
+/** Returns whether the side is below the tree, and not next to it. */
 function isStacked() {
   return $("divider").offsetWidth > $("divider").offsetHeight;
 }
 
-/** Returns the part of the space that the bytes take, in percent. */
-function bytesShare() {
-  const [part, whole] = [$("details"), $("dump")].map((node) => node.getBoundingClientRect());
+/** Returns the part of the space that the side takes, in percent. */
+function sideShare() {
+  const [part, whole] = [$("side"), $("dump")].map((node) => node.getBoundingClientRect());
   return 100 * (isStacked() ? part.height / whole.height : part.width / whole.width);
 }
 
-function setBytesShare(percent) {
-  $("dump").style.setProperty("--bytes-share", `${Math.max(15, Math.min(85, percent))}%`);
+function setSideShare(percent) {
+  $("dump").style.setProperty("--side-share", `${Math.max(15, Math.min(85, percent))}%`);
 }
 
 $("divider").addEventListener("pointerdown", (event) => {
@@ -577,21 +751,21 @@ $("divider").addEventListener("pointerdown", (event) => {
 $("divider").addEventListener("pointermove", (event) => {
   if (!$("divider").hasPointerCapture(event.pointerId)) return;
   const { right, bottom, width, height } = $("dump").getBoundingClientRect();
-  setBytesShare(100 * (isStacked() ? (bottom - event.clientY) / height : (right - event.clientX) / width));
+  setSideShare(100 * (isStacked() ? (bottom - event.clientY) / height : (right - event.clientX) / width));
 });
 
 $("divider").addEventListener("keydown", (event) => {
   const steps = isStacked() ? { ArrowUp: 2, ArrowDown: -2 } : { ArrowLeft: 2, ArrowRight: -2 };
   if (!steps[event.key]) return;
   event.preventDefault();
-  setBytesShare(bytesShare() + steps[event.key]);
+  setSideShare(sideShare() + steps[event.key]);
 });
 
 new ResizeObserver(() => {
   if ($("divider").hidden) return;
   $("divider").ariaOrientation = isStacked() ? "horizontal" : "vertical";
-  $("divider").ariaValueNow = Math.round(bytesShare());
-}).observe($("details"));
+  $("divider").ariaValueNow = Math.round(sideShare());
+}).observe($("side"));
 
 // Loading data
 
@@ -602,6 +776,8 @@ function load(data, { password = "", key = "", isExample = false } = {}) {
   if (dissect()) {
     $("start").hidden = true;
     $("dump").hidden = $("toolbar").hidden = $("clear").hidden = false;
+    // The tree has a height only while it is shown.
+    $("tree").hidden = false;
     const fragment = linkFragment();
     $("copy-link").disabled = fragment === "";
     $("copy-link").title = fragment === "" ? "This is too large for a link" : "The link contains the data itself";
@@ -610,8 +786,10 @@ function load(data, { password = "", key = "", isExample = false } = {}) {
       setAddress(hasSecretKey() && !isExample ? "" : fragment);
     }
     if (countRows() * tree.lineHeight <= $("tree").clientHeight) setAllOpen(true);
-    select(Math.max(0, rows.findIndex((row) => row.kind === "packet")));
-    $("tree").focus();
+    selected = Math.max(0, rows.findIndex((row) => row.kind === "packet"));
+    $("json").scrollTop = 0;
+    updateFormat();
+    $(isJsonShown() ? "json" : "tree").focus();
   }
 }
 
@@ -641,6 +819,8 @@ function dissect({ password, key } = enteredSecrets(), place = "status") {
   buffers = new Map();
   packets = Map.groupBy(rows.filter((row) => row.kind === "packet"), (row) => row.buffer);
   fullValues = new Map();
+  jsonLines = null;
+  selectedLine = 0;
   selected = 0;
   hovered = null;
   const canUse = (label) => rows.some((row) => row.label === label);
@@ -684,7 +864,9 @@ function clear() {
   buffers = new Map();
   packets = new Map();
   fullValues = new Map();
+  jsonLines = null;
   tree.setCount(0);
+  json.setCount(0);
   bytes.setCount(0);
   $("dump").hidden = $("toolbar").hidden = $("clear").hidden = true;
   $("start").hidden = false;
@@ -754,13 +936,15 @@ function decrypt() {
   if (!dissect(enteredSecrets(), "decrypt-result")) return;
   const results = ["Decrypted", "Password", "Decryption"];
   const found = results.map((label) => rows.findIndex((row) => row.label === label));
-  select(found.find((index) => index >= 0) ?? 0);
+  selected = found.find((index) => index >= 0) ?? 0;
+  updateFormat();
 }
 
 function showEncrypted() {
   // The secrets stay in their fields, so that decrypting again takes a single click.
   dissect({ password: "", key: "" });
-  select(rows.findIndex((row) => LOCKED_LABEL.test(row.label)));
+  selected = rows.findIndex((row) => LOCKED_LABEL.test(row.label));
+  updateFormat();
 }
 
 $("decrypt").addEventListener("click", () => {
@@ -827,6 +1011,8 @@ async function copy(text, message) {
 }
 
 $("copy-text").addEventListener("click", () => copy(dump.text($("show-mpis").checked), "Copied as text."));
+
+$("copy-json").addEventListener("click", () => copy(dump.json(), "Copied as JSON."));
 
 $("copy-bytes").addEventListener("click", () => copy(chosenText(), copiedMessage()));
 

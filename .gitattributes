@@ -3,3 +3,6 @@ pgp-dump/tests/fixtures/* -text
 
 # The examples are compared with what the code prints.
 pgp-json/SPEC.md text eol=lf
+
+# These are unmodified copies.
+pgp-dump-web/rfc/* -text

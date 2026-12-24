@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <!-- The page may only talk to its own origin, and only to load itself and the examples. -->
+    <!-- The page may only talk to its own origin, and only to load itself, the examples and the specifications. -->
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'none'; base-uri 'none'"
@@ -29,6 +29,8 @@
     </script>
     <link data-trunk rel="rust" data-cargo-profile="web" data-wasm-opt="z" />
     <link data-trunk rel="copy-dir" href="../pgp-dump/tests/fixtures" data-target-path="examples" />
+    <link data-trunk rel="copy-dir" href="rfc" />
+    <link data-trunk rel="copy-file" href="../pgp-json/SPEC.md" />
     <script data-trunk type="module" src="app.js"></script>
   </head>
   <body>
@@ -45,11 +47,20 @@
     </header>
 
     <div id="toolbar" hidden>
-      <div class="group" role="group" aria-label="View">
-        <button id="expand">Expand all</button>
-        <label><input id="show-bytes" type="checkbox" autocomplete="off" /> Show bytes</label>
-        <label title="Shows the length and all digits of multiprecision integers (MPIs)">
+      <div class="group" role="group" aria-label="Format">
+        <span class="joined">
+          <button id="show-packets" aria-pressed="true">Packets</button>
+          <button id="show-json" aria-pressed="false">JSON</button>
+        </span>
+      </div>
+      <div id="view" class="group" role="group" aria-label="View">
+        <button id="expand" class="for-packets">Expand all</button>
+        <label class="for-packets"><input id="show-bytes" type="checkbox" autocomplete="off" /> Show bytes</label>
+        <label class="for-packets" title="Shows the length and all digits of multiprecision integers (MPIs)">
           <input id="show-mpis" type="checkbox" autocomplete="off" /> MPI details
+        </label>
+        <label title="Shows what the standards say about the selected part">
+          <input id="show-specification" type="checkbox" autocomplete="off" /> Show specification
         </label>
       </div>
       <div id="secrets" class="group" role="group" aria-label="Decryption" hidden>
@@ -68,6 +79,7 @@
         Copy
         <span class="joined">
           <button id="copy-text" aria-label="Copy as text">Text</button>
+          <button id="copy-json" aria-label="Copy as JSON">JSON</button>
           <button id="copy-link" aria-label="Copy link">Link</button>
         </span>
       </div>
@@ -119,14 +131,27 @@
 
     <main id="dump" hidden>
       <section id="tree" role="tree" tabindex="0" aria-label="Packets"></section>
-      <div id="divider" role="separator" tabindex="0" aria-label="Size of the bytes" hidden></div>
-      <section id="details" aria-label="Bytes" hidden>
-        <div id="bytes-bar">
-          <span id="bytes-range"></span>
-          <button id="copy-bytes">Copy bytes</button>
-        </div>
-        <div id="bytes" tabindex="0" aria-label="Bytes"></div>
-      </section>
+      <section id="json" tabindex="0" aria-label="JSON" hidden></section>
+      <div id="divider" role="separator" tabindex="0" aria-label="Size of the side" hidden></div>
+      <div id="side" hidden>
+        <section id="details" aria-label="Bytes" hidden>
+          <div class="bar">
+            <span id="bytes-range"></span>
+            <button id="copy-bytes">Copy bytes</button>
+          </div>
+          <div id="bytes" tabindex="0" aria-label="Bytes"></div>
+        </section>
+        <section id="specification" aria-label="Specification" hidden>
+          <div class="bar">
+            <span class="joined">
+              <button id="show-rfc" aria-pressed="true">RFC 9580</button>
+              <button id="show-format" aria-pressed="false">JSON format</button>
+            </span>
+            <a id="open-section" target="_blank" rel="noopener">Open in a new tab</a>
+          </div>
+          <div id="document" tabindex="0" aria-label="Text of the specification"></div>
+        </section>
+      </div>
     </main>
 
     <footer>

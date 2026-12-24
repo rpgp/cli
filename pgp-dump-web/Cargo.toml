@@ -17,6 +17,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 pgp-dump = { path = "../pgp-dump" }
+pgp-json = { path = "../pgp-json" }
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wasm-bindgen = "0.2"

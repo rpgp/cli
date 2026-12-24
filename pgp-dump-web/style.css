@@ -161,13 +161,37 @@ h1 a {
   display: flex;
 }
 
+.joined button {
+  border-radius: 0;
+}
+
 .joined button:first-child {
   border-radius: 4px 0 0 4px;
 }
 
 .joined button:last-child {
-  margin-left: -1px;
   border-radius: 0 4px 4px 0;
+}
+
+.joined button:not(:first-child) {
+  margin-left: -1px;
+}
+
+.joined button[aria-pressed="false"] {
+  color: var(--secondary);
+}
+
+.joined button[aria-pressed="true"] {
+  background: var(--mark);
+}
+
+:is(.group, .bar) a {
+  color: var(--secondary);
+  text-underline-offset: 3px;
+}
+
+:is(.group, .bar) a:hover {
+  color: var(--ink);
 }
 
 #secrets input {
@@ -266,11 +290,12 @@ h1 a {
   min-height: 0;
 }
 
-#dump:has(#details:not([hidden])) {
-  grid-template-columns: minmax(0, 1fr) 1px minmax(0, var(--bytes-share, 680px));
+#dump:has(#side:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) 1px minmax(0, var(--side-share, 680px));
 }
 
 #tree,
+#json,
 #bytes {
   overflow: auto;
   font: 13px/24px var(--mono);
@@ -423,6 +448,27 @@ h1 a {
   font: 13px/20px system-ui, sans-serif;
 }
 
+/* JSON */
+
+.json-line {
+  position: absolute;
+  min-width: 100%;
+  padding: 0 16px;
+  white-space: pre;
+}
+
+.json-line > .name {
+  color: var(--secondary);
+}
+
+.json-line.selected {
+  background: var(--mark);
+}
+
+#json:focus .json-line.selected {
+  box-shadow: inset 3px 0 var(--ink);
+}
+
 /* Bytes */
 
 #divider {
@@ -446,13 +492,19 @@ h1 a {
   background: var(--secondary);
 }
 
-#details {
+#side,
+#side > section {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
 }
 
-#bytes-bar {
+#details:not([hidden]) + #specification {
+  border-top: 1px solid var(--rule);
+}
+
+.bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -461,7 +513,7 @@ h1 a {
   color: var(--muted);
 }
 
-#bytes-bar button {
+.bar button {
   padding: 0 8px;
   font-size: 13px;
 }
@@ -539,6 +591,81 @@ h1 a {
   color: HighlightText;
 }
 
+/* Specification */
+
+#document {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+}
+
+#document pre {
+  margin: 0;
+  font: 13px/20px var(--mono);
+}
+
+.rfc > pre {
+  padding: 0 16px;
+}
+
+.rfc > pre::first-line {
+  font-weight: 600;
+}
+
+.rfc > pre.current {
+  box-shadow: inset 3px 0 var(--ink);
+}
+
+.markdown {
+  padding: 0 16px 16px;
+  font-size: 14px;
+}
+
+.markdown > :is(h1, h2, h3) {
+  margin: 0;
+  padding: 16px 0 8px;
+  font: 600 16px/1.5 system-ui, sans-serif;
+}
+
+.markdown > :is(p, ul, ol, table, pre) {
+  margin: 0 0 12px;
+}
+
+.markdown a {
+  color: inherit;
+}
+
+.markdown code {
+  font: 13px/20px var(--mono);
+}
+
+.markdown > pre {
+  padding: 12px;
+  overflow: auto;
+  border-radius: 4px;
+  background: var(--raised);
+}
+
+.markdown table {
+  border-collapse: collapse;
+}
+
+.markdown :is(th, td) {
+  padding: 4px 16px 4px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown th {
+  color: var(--secondary);
+  font-weight: 400;
+}
+
+.markdown .current {
+  background: var(--mark);
+}
+
 /* Footer */
 
 footer {
@@ -572,9 +699,9 @@ footer a:hover {
 }
 
 @media (max-width: 1100px) {
-  #dump:has(#details:not([hidden])) {
+  #dump:has(#side:not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) 1px minmax(0, var(--bytes-share, 40%));
+    grid-template-rows: minmax(0, 1fr) 1px minmax(0, var(--side-share, 40%));
   }
 
   #divider {
