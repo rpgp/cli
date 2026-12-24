@@ -1968,8 +1968,10 @@ dependencies = [
  "hex",
  "humantime",
  "pgp",
+ "pgp-json",
  "ratatui",
  "rpassword",
+ "serde_json",
 ]
 
 [[package]]

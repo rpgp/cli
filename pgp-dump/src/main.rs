@@ -11,7 +11,7 @@ use std::{
 use anstream::{AutoStream, ColorChoice};
 use anyhow::{Context, Result};
 use clap::Parser;
-use pgp_dump::{Secrets, SessionKey, TextOptions, split_blocks, write_block};
+use pgp_dump::{Secrets, SessionKey, TextOptions, split_blocks, write_block, write_json};
 
 /// The width of the output when it does not go to a terminal.
 const DEFAULT_WIDTH: usize = 120;
@@ -41,6 +41,10 @@ struct Args {
     /// Show where packets start
     #[arg(long)]
     offsets: bool,
+
+    /// Print JSON that holds every byte, as `pgp-json` defines it
+    #[arg(short, long, conflicts_with_all = ["hex", "full", "mpis", "interactive"])]
+    json: bool,
 
     /// Browse the packets in the terminal, where `?` lists the keys
     #[arg(short, long, conflicts_with = "full")]
@@ -93,6 +97,15 @@ fn run(args: Args) -> Result<()> {
     }
 
     let stdout = io::stdout();
+    if args.json {
+        let mut out = BufWriter::new(stdout.lock());
+        for block in &blocks {
+            write_json(&mut out, block, &secrets, args.offsets)?;
+        }
+        out.flush()?;
+        return Ok(());
+    }
+
     let width = if stdout.is_terminal() {
         crossterm::terminal::size().map_or(DEFAULT_WIDTH, |(columns, _)| columns.into())
     } else {

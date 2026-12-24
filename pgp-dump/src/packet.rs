@@ -1,6 +1,7 @@
 //! Splits a buffer into packets, and dissects each.
 
 mod data;
+mod json;
 mod key;
 mod session_key;
 mod signature;
@@ -8,11 +9,13 @@ mod signature;
 use std::ops::Range;
 
 use pgp::{
-    errors::Error,
+    crypto::sym::SymmetricKeyAlgorithm,
+    errors::{self, Error},
     packet::{Packet, PacketHeader},
     types::{PacketHeaderVersion, PacketLength, Tag},
 };
 
+pub use self::json::write_json;
 use crate::{
     decrypt::{Secrets, SessionKey},
     fields::{Fields, Result},
@@ -38,16 +41,10 @@ pub struct Packets<'a> {
 
 impl<'a> Packets<'a> {
     pub(crate) fn new(bytes: &'a [u8], secrets: &'a Secrets) -> Self {
-        let context = Context {
-            secrets,
-            session_keys: Vec::new(),
-            depth: 0,
-            decompression_budget: MAX_DECOMPRESSED,
-        };
         Self {
             bytes,
             position: 0,
-            context,
+            context: Context::new(secrets),
         }
     }
 }
@@ -70,7 +67,16 @@ struct Context<'a> {
     decompression_budget: u64,
 }
 
-impl Context<'_> {
+impl<'a> Context<'a> {
+    fn new(secrets: &'a Secrets) -> Self {
+        Self {
+            secrets,
+            session_keys: Vec::new(),
+            depth: 0,
+            decompression_budget: MAX_DECOMPRESSED,
+        }
+    }
+
     /// Dissects the packet at a position, or returns `None` at the end of the buffer.
     fn dissect_at(&mut self, buffer: &[u8], start: usize) -> Option<Node> {
         let rest = buffer.get(start..).filter(|rest| !rest.is_empty())?;
@@ -91,13 +97,10 @@ impl Context<'_> {
                 return Some(node);
             }
         };
-        let (body_buffer, body) = match &frame.chunked {
-            Some((bytes, _)) => (bytes.as_slice(), 0..bytes.len()),
-            None => (buffer, frame.body.clone()),
-        };
+        let (body_buffer, body) = frame.locate_body(buffer);
         let body_bytes = body_buffer.get(body.clone()).unwrap_or_default();
 
-        let label = names::packet(frame.header.tag().into());
+        let label = names::packet(frame.header.tag().into()).unwrap_or("Unknown Packet");
         let (value, children) = Fields::parse(body_buffer, body, |fields| {
             self.fields(frame.header, body_bytes, fields)
         });
@@ -114,17 +117,9 @@ impl Context<'_> {
         if frame.missing > 0 {
             let text = format!("the packet is {} bytes short", frame.missing);
             node.children.push(Node::new_warning("Truncated", text));
-        } else if let PacketLength::Partial(..MIN_FIRST_CHUNK) = frame.header.packet_length() {
-            let text = format!("the first chunk is shorter than {MIN_FIRST_CHUNK} bytes");
+        } else if let Some(text) = frame.find_rejection(body_bytes) {
             node.children
                 .push(Node::new_warning("rPGP rejects this", text));
-        } else if !matches!(
-            frame.header.tag(),
-            Tag::UnassignedNonCritical(_) | Tag::Experimental(_)
-        ) && let Err(err) = Packet::from_reader(frame.header, body_bytes)
-        {
-            node.children
-                .push(Node::new_warning("rPGP rejects this", rejection(&err)));
         }
         node.buffer = frame.chunked.map(|(bytes, _)| bytes);
         Some(node)
@@ -136,7 +131,9 @@ impl Context<'_> {
             2 => signature::signature(fields),
             3 => {
                 session_key::for_password(fields)?;
-                self.decrypt_session_key(header, body, fields);
+                if let Err(err) = self.decrypt_session_key(header, body) {
+                    push_password_warning(&err, fields);
+                }
                 Ok(())
             }
             4 => signature::one_pass(fields),
@@ -148,12 +145,28 @@ impl Context<'_> {
             8 => {
                 let algorithm = data::compressed_data(fields)?;
                 let packets = body.get(1..).unwrap_or_default();
-                self.decompress(algorithm, packets, fields);
+                let (bytes, failure) = self.decompress(algorithm, packets);
+                if !bytes.is_empty() {
+                    let node = self.contents("Decompressed", bytes);
+                    fields.nodes.push(node);
+                }
+                if let Some(failure) = failure {
+                    fields.push_warning("Decompression", failure);
+                }
                 Ok(())
             }
             9 | 18 | 20 => {
                 data::encrypted_data(header.tag().into(), fields)?;
-                self.decrypt(header, body, fields);
+                match self.decrypt(header, body) {
+                    Some(Ok((bytes, cipher))) => {
+                        let mut node = self.contents("Decrypted", bytes);
+                        let cipher = names::short(cipher.into(), names::cipher);
+                        node.aside = format!("with {cipher}").into();
+                        fields.nodes.push(node);
+                    }
+                    Some(Err(err)) => fields.push_warning("Decryption", rejection(&err)),
+                    None => {}
+                }
                 Ok(())
             }
             10 | 13 => {
@@ -165,7 +178,7 @@ impl Context<'_> {
             19 => fields.rest("Digest"),
             21 => fields.rest("Padding"),
             tag => {
-                if tag != Tag::Trust.into() {
+                if tag != u8::from(Tag::Trust) {
                     fields.summarize(format!("type {tag}"));
                 }
                 fields.rest("Data")
@@ -173,46 +186,37 @@ impl Context<'_> {
         }
     }
 
-    fn decompress(&mut self, algorithm: u8, compressed: &[u8], fields: &mut Fields<'_>) {
+    /// Returns the data, and why it ends early if it does.
+    fn decompress(&mut self, algorithm: u8, compressed: &[u8]) -> (Vec<u8>, Option<String>) {
         let (bytes, failure) = data::decompress(algorithm, compressed, self.decompression_budget);
         self.decompression_budget -= bytes.len() as u64;
-        if !bytes.is_empty() {
-            let node = self.contents("Decompressed", bytes);
-            fields.nodes.push(node);
-        }
-        if let Some(failure) = failure {
-            fields.push_warning("Decompression", failure);
-        }
+        (bytes, failure)
     }
 
-    fn decrypt_session_key(&mut self, header: PacketHeader, body: &[u8], fields: &mut Fields<'_>) {
-        let Some(password) = &self.secrets.password else {
-            return;
-        };
-        match SessionKey::from_password(header, body, password) {
-            Ok(session_key) => self.session_keys.push(session_key),
-            Err(err) => push_password_warning(&err, fields),
+    /// Keeps the session key for the next encrypted data packet, if there is a password.
+    fn decrypt_session_key(&mut self, header: PacketHeader, body: &[u8]) -> errors::Result<()> {
+        if let Some(password) = &self.secrets.password {
+            let session_key = SessionKey::from_password(header, body, password)?;
+            self.session_keys.push(session_key);
         }
+        Ok(())
     }
 
-    fn decrypt(&mut self, header: PacketHeader, body: &[u8], fields: &mut Fields<'_>) {
+    /// Returns the data and its cipher, or `None` if there is no session key to try.
+    fn decrypt(
+        &mut self,
+        header: PacketHeader,
+        body: &[u8],
+    ) -> Option<errors::Result<(Vec<u8>, SymmetricKeyAlgorithm)>> {
         let from_password = std::mem::take(&mut self.session_keys);
         let mut failure = None;
         for session_key in self.secrets.session_key.iter().chain(&from_password) {
             match session_key.decrypt(header, body) {
-                Ok((bytes, cipher)) => {
-                    let mut node = self.contents("Decrypted", bytes);
-                    let cipher = names::short(cipher.into(), names::cipher);
-                    node.aside = format!("with {cipher}").into();
-                    fields.nodes.push(node);
-                    return;
-                }
-                Err(err) => failure = Some(err),
+                Ok(decrypted) => return Some(Ok(decrypted)),
+                Err(err) => failure = Some(Err(err)),
             }
         }
-        if let Some(err) = failure {
-            fields.push_warning("Decryption", rejection(&err));
-        }
+        failure
     }
 
     /// Dissects the packets inside another packet.
@@ -289,6 +293,27 @@ impl Frame {
             chunked,
             missing,
         })
+    }
+
+    /// Returns the buffer with the body, and the position of the body.
+    fn locate_body<'a>(&'a self, buffer: &'a [u8]) -> (&'a [u8], Range<usize>) {
+        match &self.chunked {
+            Some((bytes, _)) => (bytes, 0..bytes.len()),
+            None => (buffer, self.body.clone()),
+        }
+    }
+
+    /// Returns why rPGP does not accept a complete packet, if that is so.
+    fn find_rejection(&self, body: &[u8]) -> Option<String> {
+        if let PacketLength::Partial(..MIN_FIRST_CHUNK) = self.header.packet_length() {
+            let text = format!("the first chunk is shorter than {MIN_FIRST_CHUNK} bytes");
+            return Some(text);
+        }
+        if let Tag::UnassignedNonCritical(_) | Tag::Experimental(_) = self.header.tag() {
+            return None;
+        }
+        let err = Packet::from_reader(self.header, body).err()?;
+        Some(rejection(&err))
     }
 
     fn describe(&self) -> String {

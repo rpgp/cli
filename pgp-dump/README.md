@@ -38,6 +38,17 @@ The first line of a packet sums it up. The fields below add what the summary lea
 
 GnuPG prints the session key of a message with `gpg --show-session-key --decrypt`.
 
+## Print JSON
+
+```console
+$ pgp-dump --json key.asc
+```
+
+The JSON holds every byte of the packets, so programs can convert it back. [`pgp-json`](../pgp-json)
+defines the format, and does both conversions. A file with several certificates gives one document
+for each of them, which tools such as `jq` read one after another. `--offsets`, `--session-key` and
+`--password` work as they do for a dump.
+
 ## Browse interactively
 
 ```console

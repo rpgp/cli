@@ -18,7 +18,7 @@ pub use self::{
     decrypt::{InvalidSessionKey, Secrets, SessionKey},
     node::{Kind, Node, Value},
     outline::{Entry, Outline},
-    packet::Packets,
+    packet::{Packets, write_json},
     text::{TextOptions, write_block},
     version::VERSION,
 };

@@ -162,12 +162,19 @@ fn escape_char(c: char) -> String {
         '\r' => "\\r".into(),
         '\t' => "\\t".into(),
         '\\' => "\\\\".into(),
-        // Invisible and bidirectional characters can disguise what a user ID says.
-        '\u{200b}'..='\u{200f}'
-        | '\u{2028}'..='\u{202e}'
-        | '\u{2060}'..='\u{206f}'
-        | '\u{feff}' => c.escape_unicode().to_string(),
-        c if c.is_control() => c.escape_unicode().to_string(),
+        c if is_deceptive(c) => c.escape_unicode().to_string(),
         c => c.into(),
     }
+}
+
+/// Returns whether a character can control the terminal, or disguise what a user ID says.
+pub(crate) fn is_deceptive(c: char) -> bool {
+    let is_invisible = matches!(
+        c,
+        '\u{200b}'..='\u{200f}'
+            | '\u{2028}'..='\u{202e}'
+            | '\u{2060}'..='\u{206f}'
+            | '\u{feff}'
+    );
+    is_invisible || c.is_control()
 }
