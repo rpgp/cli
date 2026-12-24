@@ -106,8 +106,8 @@ This is a document with a single User ID packet, for the octets `cd05416c696365`
 | --- | --- | --- | --- |
 | `type` | text | always | The words between `-----BEGIN PGP ` and `-----` in the first line, such as `PUBLIC KEY BLOCK` |
 | `headers` | array of texts | if there are any | The armor headers, one entry for each line |
-| `checksum` | octets | if there is one | The checksum in the armor, 3 octets |
-| `text` or `data` | text or octets | for the type `SIGNED MESSAGE` | The text of a cleartext signed message (section 3.1) |
+| `checksum` | base64 | if there is one | The checksum in the armor, 3 octets |
+| `text` or `data` | text or base64 | for the type `SIGNED MESSAGE` | The text of a cleartext signed message (section 3.1) |
 
 These rules apply:
 
@@ -170,24 +170,24 @@ The tables in this document use these types:
 | --- | --- | --- |
 | number | A whole number that is not negative | `4` |
 | boolean | `true` or `false` | `true` |
-| octets | A string with the octets in base64 | `"WdA="` |
-| hex | A string with two hexadecimal digits for each octet (section 8 of [RFC 4648]) | `"f231550c4f47e38e"` |
+| base64 | A string with octets in base64, with padding (section 4 of [RFC 4648]) | `"WdA="` |
+| hex | A string with octets in base16, which is two hexadecimal digits for each octet (section 8 of [RFC 4648]) | `"f231550c4f47e38e"` |
 | text | A string with the characters that the octets encode in UTF-8 | `"Alice"` |
 | time | A string with a UTC time as in [RFC 3339] | `"2019-01-22T11:56:25Z"` |
-| MPI | The value of a multiprecision integer as octets, without its bit count | `"AQAB"` |
+| MPI | A string with the value of a multiprecision integer in base64, without its bit count | `"AQAB"` |
 | code | An object with a `code`, and optionally its `name` | `{ "code": 8, "name": "SHA2-256" }` |
-| flags | An object with the `octets` of the flags, and optionally the `names` of those that are set | `{ "octets": "Aw==", "names": ["certify", "sign"] }` |
+| flags | An object with the `octets` of the flags in base64, and optionally the `names` of those that are set | `{ "octets": "Aw==", "names": ["certify", "sign"] }` |
 | curve | An object with the `oid` of a curve, and optionally its `name` | `{ "oid": "1.3.132.0.34", "name": "NIST P-384" }` |
 
 These rules apply to them:
 
 - **Numbers.** A number stands for a field of a fixed size, and its range is that of the field. A field of one octet has the range 0 to 255, and no number that stands for octets is above 4294967295. A writer MUST write a number without a minus sign, a fraction or an exponent. A reader MUST reject a number that is negative, that is not whole, or that is too large for its field. A reader MAY reject a whole number that has a fraction or an exponent, such as `1.0`, because many JSON parsers do not show the difference.
 - **Booleans.** `true` stands for the octet 1 and `false` for the octet 0, unless the table of the member gives other octets. A field with any other octet has no boolean (section 4.2).
-- **Octets.** The encoding is base64 as in section 4 of [RFC 4648], with padding and without line breaks. A reader MUST reject other characters, missing padding, and unused bits that are not zero. The same octets therefore always have the same form. No octets are the empty string. I-JSON recommends the variant base64url, but this format uses the alphabet of ASCII armor.
+- **Base64.** This is the type for all binary data except identifiers. The string has the standard alphabet with `+` and `/`, padding with `=`, and no line breaks. A reader MUST reject other characters, missing padding, and unused bits that are not zero. The same octets therefore always have the same form. Zero octets give the empty string. I-JSON recommends the variant base64url, but this format uses the same alphabet as ASCII armor.
 - **Identifiers.** Fingerprints, key IDs and similar identifiers have the type hex, because people compare them with what other programs show. A writer MUST use lowercase digits. A reader MUST accept both cases, and MUST reject a string with an odd number of digits.
 - **Text.** Octets are text if they are valid UTF-8 ([RFC 3629]) and have none of these characters: U+0000, the noncharacters U+FDD0 to U+FDEF, and the last two code points of each plane, from U+FFFE and U+FFFF up to U+10FFFE and U+10FFFF ([UNICODE]). I-JSON does not allow noncharacters, and some databases do not accept U+0000. The string has exactly the characters that the octets encode, and a writer MUST NOT normalize it. JSON escapes such as `\n` are allowed, because they stand for the same characters. A reader MUST reject a string with one of the characters above. An object with a text that breaks this rule has a `body` (section 4.2).
 - **Times.** A time stands for a field of four octets with the seconds since 1970-01-01T00:00:00Z. Its form is exactly `YYYY-MM-DDThh:mm:ssZ`, with the capital letters `T` and `Z`, without a fraction of a second and without another time zone. The range is `1970-01-01T00:00:00Z` to `2106-02-07T06:28:15Z`. A reader MUST reject every other string, including a date that does not exist and the second 60.
-- **MPIs.** The string has the octets of the number, with the most significant octet first. The first octet MUST NOT be zero, and the number zero is `""`. The bit count follows from the value. A number can have at most 65535 bits.
+- **MPIs.** The string has the octets of the number in base64, with the most significant octet first. The first octet MUST NOT be zero, and the number zero is `""`. The bit count follows from the value. A number can have at most 65535 bits.
 - **Codes.** `code` is a number from 0 to 255, unless a table gives a smaller range. Its meaning comes from the registry of the field ([IANA]).
 - **Flags.** `octets` has all octets of the field, including zero octets at its end. Bit 0 is the least significant bit of the first octet, and bit 8 is the least significant bit of the second octet.
 - **Curves.** `oid` is the object identifier of the curve in dotted decimal form, such as `1.3.132.0.34`. It has at least two numbers. A number has no leading zero and is below 18446744073709551616. The first number is 0, 1 or 2, and the second number is below 40 unless the first is 2. The field has the octets of the identifier in their shortest form ([X.690]), after one octet with their count (section 9.2 of [RFC 9580]). Any other field has no curve (section 4.2).
@@ -202,7 +202,7 @@ Octet counts are not in the JSON, because a reader can compute them. This applie
 Some content can be text or anything else, such as the content of a Literal Data packet. It is in one of two members:
 
 - `text`, if the octets are text without control characters. Tabs, line feeds and carriage returns are allowed. The control characters are U+0000 to U+001F and U+007F to U+009F.
-- `data`, as octets, in all other cases.
+- `data`, in base64, in all other cases.
 
 A writer MUST choose the member by this rule. A reader MUST accept either one, also if the writer had to choose the other. It MUST reject an object that has both or neither.
 
@@ -215,7 +215,7 @@ A packet is an object with these members:
 | `type` | The packet type ID, as a code from 0 to 63 | Always, except with `raw` |
 | `header` | How the header is encoded (section 4.1) | If it is not the default |
 | The members of the type | Section 5 | If they can represent the packet |
-| `body` | The body of the packet, as octets (section 4.2) | If the members of the type cannot |
+| `body` | The body of the packet, in base64 (section 4.2) | If the members of the type cannot |
 | `raw` | Octets that are not a complete packet (section 4.3) | For such octets, with no other member except `computed` |
 | `omitted` | Members that the writer left out (section 4.5) | If there are any |
 | `computed` | Values that a reader ignores (section 4.4) | Optional |
@@ -256,7 +256,7 @@ A reader MUST reject a header that it cannot encode. Examples are a `lengthSize`
 
 ### 4.2 Body
 
-Three kinds of objects have either their own members or a `body`:
+Three kinds of objects have either their own members or a `body` with the type base64:
 
 | Object | What `body` contains |
 | --- | --- |
@@ -283,7 +283,7 @@ A reader MUST accept a `body` in each of these objects, also where members are p
 
 ### 4.3 Raw octets
 
-Some octets are not a complete packet: the first octet is below 0x80, a header is cut off, or fewer octets follow than the header promises. A writer MUST put everything from there to the end of the block into one entry with only `raw`, and optionally `computed`. `raw` has the type octets.
+Some octets are not a complete packet: the first octet is below 0x80, a header is cut off, or fewer octets follow than the header promises. A writer MUST put everything from there to the end of the block into one entry with only `raw`, and optionally `computed`. `raw` has the type base64.
 
 An entry with `raw` MUST be the last entry of `packets`, and a reader MUST reject it in any other place.
 
@@ -301,7 +301,7 @@ A packet or a subpacket can have `computed`, an object with values that are not 
 | `warnings` | array of texts | Notes for people, such as why a packet has a `body`, that a program rejects the packet, or that a password is wrong |
 | `signer` | hex | The fingerprint of the key that made a signature |
 | `status` | object | Whether a signature is valid (section 8.5) |
-| `octets` | octets | All octets of the packet or subpacket, including its header |
+| `octets` | base64 | All octets of the packet or subpacket, including its header |
 | `offset` | number | Where the packet starts, as a number of octets from the start of the block, or of the decompressed or decrypted data |
 | `length` | number | How many octets the packet takes, including its header |
 
@@ -332,7 +332,7 @@ All three are optional. This is a Literal Data packet without its content:
 These rules apply:
 
 - Any object inside a packet can have `omitted`, and so can the packet itself. A `type` MUST NOT be left out.
-- `length` and `sha256` are only for members of the types octets, hex, text and MPI. They describe the octets that the string of the member stands for. For a text, these are its octets in UTF-8.
+- `length` and `sha256` are only for members of the types base64, hex, text and MPI. They describe the octets that the string of the member stands for. For a text, these are its octets in UTF-8.
 - If the content can be `text` or `data`, its name in `omitted` is `data`.
 - The octets in `raw` can be left out as well. The entry then has only `omitted`, and optionally `computed`.
 - If a value is left out because it is private, the writer MUST NOT give its `length` or `sha256`. Anyone could check a guess with them.
@@ -382,8 +382,8 @@ These rules apply to all tables of this section:
 | `hash` | code | all | The hash algorithm |
 | `hashedSubpackets` | array | 4 to 6 | Subpackets that the signature covers (section 6.1) |
 | `unhashedSubpackets` | array | 4 to 6 | Subpackets that it does not cover (section 6.1) |
-| `digestPrefix` | octets | all | The first two octets of the signed hash value |
-| `salt` | octets | 6 | The salt, 0 to 255 octets |
+| `digestPrefix` | base64 | all | The first two octets of the signed hash value |
+| `salt` | base64 | 6 | The salt, 0 to 255 octets |
 | `signature` | key material | all | Section 7.3 |
 
 In the versions 2 and 3, the first field after the version is the number of hashed octets. It is always 5 and has no member. A packet with another number has a `body`.
@@ -398,9 +398,9 @@ The octets of each subpacket array MUST fit the count of its area. This is 65535
 | `cipher` | code | all | The symmetric cipher |
 | `aead` | code | 5, 6 | The AEAD mode |
 | `s2k` | object | all | How the key is derived from the password (section 5.12) |
-| `iv` | octets | 5, 6 | The initialization vector |
-| `encryptedSessionKey` | octets | all | The session key. It is `""` in a version 4 packet without one |
-| `tag` | octets | 5, 6 | The authentication tag, 16 octets |
+| `iv` | base64 | 5, 6 | The initialization vector |
+| `encryptedSessionKey` | base64 | all | The session key. It is `""` in a version 4 packet without one |
+| `tag` | base64 | 5, 6 | The authentication tag, 16 octets |
 
 ### 5.4 One-Pass Signature (4)
 
@@ -411,7 +411,7 @@ The octets of each subpacket array MUST fit the count of its area. This is 65535
 | `hash` | code | all | The hash algorithm |
 | `algorithm` | code | all | The public-key algorithm |
 | `keyId` | hex | 3 | The key ID of the signer, 8 octets |
-| `salt` | octets | 6 | The salt, 0 to 255 octets |
+| `salt` | base64 | 6 | The salt, 0 to 255 octets |
 | `fingerprint` | hex | 6 | The fingerprint of the signer's key, 32 octets |
 | `last` | boolean | all | `false` if another One-Pass Signature packet for the same data follows |
 
@@ -433,8 +433,8 @@ These packets have all members of a public key (section 5.5), and the following 
 | --- | --- | --- | --- |
 | `protection` | object | always | How the secret key is protected |
 | `secretKey` | key material | without encryption | Section 7.2 |
-| `checksum` | octets | without encryption, versions 2 to 5 | The checksum of the secret key, 2 octets |
-| `encryptedSecretKey` | octets | with encryption | Everything after the IV, including a checksum, hash or authentication tag |
+| `checksum` | base64 | without encryption, versions 2 to 5 | The checksum of the secret key, 2 octets |
+| `encryptedSecretKey` | base64 | with encryption | Everything after the IV, including a checksum, hash or authentication tag |
 
 `protection` has these members:
 
@@ -444,7 +444,7 @@ These packets have all members of a public key (section 5.5), and the following 
 | `cipher` | code | usage 253 to 255 | The symmetric cipher. For the usages 1 to 252, the usage octet is the cipher |
 | `aead` | code | usage 253 | The AEAD mode |
 | `s2k` | object | usage 253 to 255 | How the key is derived from the password (section 5.12) |
-| `iv` | octets | with encryption, except S2K type 101 | The initialization vector |
+| `iv` | base64 | with encryption, except S2K type 101 | The initialization vector |
 
 These rules apply:
 
@@ -457,7 +457,7 @@ These rules apply:
 | Member | Type | Meaning |
 | --- | --- | --- |
 | `algorithm` | code | The compression algorithm |
-| `data` | octets | The compressed data |
+| `data` | base64 | The compressed data |
 
 The decompressed packets can be in `computed`. They cannot replace `data`, because compressing them again can give other octets.
 
@@ -468,7 +468,7 @@ The decompressed packets can be in `computed`. They cannot replace `data`, becau
 | `format` | code | The format of the content, where the code is the octet, such as 98 for `b` |
 | `fileName` | text | The file name, at most 255 octets in UTF-8 |
 | `date` | time | The date, or `"1970-01-01T00:00:00Z"` if there is none |
-| `text` or `data` | text or octets | The content (section 3.1) |
+| `text` or `data` | text or base64 | The content (section 3.1) |
 
 ### 5.9 User ID (13)
 
@@ -492,9 +492,9 @@ These are the Symmetrically Encrypted and Integrity Protected Data packet (18), 
 | `cipher` | code | type 18 version 2, type 20 | The symmetric cipher |
 | `aead` | code | type 18 version 2, type 20 | The AEAD mode |
 | `chunkSize` | number | type 18 version 2, type 20 | The size of a chunk in octets: a power of two from 64 to 4194304 |
-| `salt` | octets | type 18 version 2 | The salt, 32 octets |
-| `iv` | octets | type 20 | The initialization vector |
-| `data` | octets | always | The encrypted data, including all authentication tags |
+| `salt` | base64 | type 18 version 2 | The salt, 32 octets |
+| `iv` | base64 | type 20 | The initialization vector |
+| `data` | base64 | always | The encrypted data, including all authentication tags |
 
 The field of `chunkSize` is one octet c from 0 to 16, and the member is 2 to the power of c + 6. A packet with a larger octet has a `body`. A packet of type 20 with an unknown AEAD mode has a `body` as well, because the size of its IV is not known.
 
@@ -506,7 +506,7 @@ An `s2k` object describes how a key is derived from a password. If a specifier d
 | --- | --- | --- | --- |
 | `type` | code | all | 0, 1, 3, 4 or 101 |
 | `hash` | code | 0, 1, 3, 101 | The hash algorithm |
-| `salt` | octets | 1, 3, 4 | The salt: 16 octets for type 4, or else 8 |
+| `salt` | base64 | 1, 3, 4 | The salt: 16 octets for type 4, or else 8 |
 | `octetCount` | number | 3 | How many octets are hashed, after decoding the count |
 | `passes` | number | 4 | The number of passes, from 0 to 255 |
 | `parallelism` | number | 4 | The degree of parallelism, from 0 to 255 |
@@ -578,7 +578,7 @@ These rules apply:
 | 28 | Signer's User ID | `text` (text) |
 | 29 | Reason for Revocation | `reason` (code), `text` (text) |
 | 30 | Features | `flags` (flags) |
-| 31 | Signature Target | `algorithm` (code), `hash` (code), `digest` (octets) |
+| 31 | Signature Target | `algorithm` (code), `hash` (code), `digest` (base64) |
 | 32 | Embedded Signature | `signature`, an object with the members of a Signature packet (section 5.2) |
 | 33 | Issuer Fingerprint | `version` (number, up to 255), `fingerprint` (hex) |
 | 34 | Preferred Encryption Modes | `aeads` (array of codes) |
@@ -599,7 +599,7 @@ These rules apply:
 
 | Code | Subpacket | Members |
 | --- | --- | --- |
-| 1 | Image | `format` (code), `data` (octets) |
+| 1 | Image | `format` (code), `data` (base64) |
 
 The members are for an image with a version 1 header of 16 octets whose 12 reserved octets are zero. Other images and all other types have a `body`.
 
@@ -607,7 +607,7 @@ The members are for an image with a version 1 header of 16 octets whose 12 reser
 
 The members of key material depend on the public-key algorithm. Material of an unknown algorithm has a `body`, and so does material with octets after its last field.
 
-The algorithms 30 to 36 are from [RFC 9980], and this document defines the signatures of the algorithms 16 and 20. All others are from [RFC 9580]. Composite algorithms have a member for each of their parts, in the order of the octets. A member with a size has the type octets, and exactly this number of octets. The number in parentheses after an algorithm is its code.
+The algorithms 30 to 36 are from [RFC 9980], and this document defines the signatures of the algorithms 16 and 20. All others are from [RFC 9580]. Composite algorithms have a member for each of their parts, in the order of the octets. A member with a size has the type base64, and stands for exactly this number of octets. The number in parentheses after an algorithm is its code.
 
 ### 7.1 Public keys
 
@@ -671,11 +671,11 @@ The members of the algorithms 25 to 36 have the same names as in a public key, b
 | --- | --- |
 | RSA (1, 2, 3) | `c` (MPI) |
 | Elgamal (16, 20) | `c1` (MPI), `c2` (MPI) |
-| ECDH (18) | `ephemeral` (MPI), `wrappedKey` (octets) |
-| X25519 (25) | `ephemeral` (32 octets), `cipher` (code), `wrappedKey` (octets) |
-| X448 (26) | `ephemeral` (56 octets), `cipher` (code), `wrappedKey` (octets) |
-| ML-KEM-768+X25519 (35) | `ephemeral` (32 octets), `mlKem768` (1088 octets), `cipher` (code), `wrappedKey` (octets) |
-| ML-KEM-1024+X448 (36) | `ephemeral` (56 octets), `mlKem1024` (1568 octets), `cipher` (code), `wrappedKey` (octets) |
+| ECDH (18) | `ephemeral` (MPI), `wrappedKey` (base64) |
+| X25519 (25) | `ephemeral` (32 octets), `cipher` (code), `wrappedKey` (base64) |
+| X448 (26) | `ephemeral` (56 octets), `cipher` (code), `wrappedKey` (base64) |
+| ML-KEM-768+X25519 (35) | `ephemeral` (32 octets), `mlKem768` (1088 octets), `cipher` (code), `wrappedKey` (base64) |
+| ML-KEM-1024+X448 (36) | `ephemeral` (56 octets), `mlKem1024` (1568 octets), `cipher` (code), `wrappedKey` (base64) |
 
 These rules apply:
 
@@ -734,7 +734,7 @@ The objects of the sections 8.2 to 8.4 have the following members in common. All
 
 | Member | Type | Present | Meaning |
 | --- | --- | --- | --- |
-| `userId` or `body` | text or octets | for a user ID | The user ID, with `body` if it is not text |
+| `userId` or `body` | text or base64 | for a user ID | The user ID, with `body` if it is not text |
 | `created` | time | optional | When the first signature of the primary key over it was made |
 | `primary` | boolean | optional | Whether it is the primary one |
 | `confidence` | number | optional | How sure a keyserver is that it belongs to the key: 0 to 255, where 120 and more is complete confidence ([HKP]) |
@@ -1562,7 +1562,7 @@ armor = {
   type: text,
   ? headers: [+ text],
   ? checksum: sized<3>,
-  ? (text: text // data: octets),
+  ? (text: text // data: base64),
   * private-name => any,
 }
 
@@ -1570,12 +1570,12 @@ private-name = text .regexp "[^:]+:.*"
 
 ; --- Values (section 3) ---
 
-octets = text .b64c bytes
+base64 = text .b64c bytes
 sized<N> = text .b64c (bytes .size N)
 hex = text .hex bytes
 hex-sized<N> = text .hex (bytes .size N)
 key-id = hex-sized<8>
-mpi = octets .and (text .regexp "([B-Za-z0-9+/].*|A[Q-Za-z0-9+/].*)?")
+mpi = base64 .and (text .regexp "([B-Za-z0-9+/].*|A[Q-Za-z0-9+/].*)?")
 ; The years 1970 to 2106.
 utc-time = text .regexp "(19[7-9]|20[0-9]|210)[0-9]-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
 uint8 = 0..255
@@ -1583,9 +1583,9 @@ uint16 = 0..65535
 uint32 = 0..4294967295
 code = { code: uint8, ? name: text }
 code-of<C> = { code: C, ? name: text }
-flags = { octets: octets, ? names: [* text] }
+flags = { octets: base64, ? names: [* text] }
 curve = { oid: text .regexp "[0-2]([.](0|[1-9][0-9]*))+", ? name: text }
-text-or-data = (text: text // data: octets)
+text-or-data = (text: text // data: base64)
 power-of-two = 1 / 2 / 4 / 8 / 16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048 / 4096
   / 8192 / 16384 / 32768 / 65536 / 131072 / 262144 / 524288 / 1048576 / 2097152
   / 4194304 / 8388608 / 16777216 / 33554432 / 67108864 / 134217728 / 268435456
@@ -1601,14 +1601,14 @@ header = { ? lengthSize: 1 / 2 / 5, ? chunks: [* power-of-two] }
   / { format: "legacy", ? lengthSize: 1 / 2 / 4 }
 indeterminate = { format: "legacy", lengthSize: 0 }
 
-raw = { raw: octets, ? computed: computed }
+raw = { raw: base64, ? computed: computed }
 
 ; An object with omitted members. The schema does not say which members it needs.
 partial = { omitted: { + text => omitted-value }, * text => any }
 omitted-value = { ? length: uint, ? sha256: hex-sized<32>, ? id: uint }
 
 ; An object that has a body where it could have members.
-opaque = { body: octets } / partial
+opaque = { body: base64 } / partial
 
 computed = {
   ? fingerprint: hex,
@@ -1619,7 +1619,7 @@ computed = {
   ? warnings: [* text],
   ? signer: hex,
   ? status: status,
-  ? octets: octets,
+  ? octets: base64,
   ? offset: uint,
   ? length: uint,
   * private-name => any,
@@ -1630,24 +1630,24 @@ common<T, H> = (type: code-of<T>, ? header: H, ? computed: computed)
 ; --- Packet types (section 5) ---
 
 packet-with<H> =
-    { common<0..63, H>, body: octets }
+    { common<0..63, H>, body: base64 }
   / { common<1, H>, pkesk }
   / { common<2, H>, signature-fields }
   / { common<3, H>, skesk }
   / { common<4, H>, one-pass }
   / { common<(5 / 7), H>, secret-key }
   / { common<(6 / 14), H>, public-key }
-  / { common<8, H>, algorithm: code, data: octets }
+  / { common<8, H>, algorithm: code, data: base64 }
   / { common<11, H>, format: code, fileName: text, date: utc-time, text-or-data }
   / { common<13, H>, userId: text }
   / { common<17, H>, subpackets: [* attribute-subpacket] }
   / { common<18, H>, protected-data }
-  / { common<20, H>, version: 1, cipher: code, aead-iv, chunkSize: chunk-size, data: octets }
+  / { common<20, H>, version: 1, cipher: code, aead-iv, chunkSize: chunk-size, data: base64 }
   / partial
 
 protected-data = (
-     version: 1, data: octets
-  // version: 2, cipher: code, aead: code, chunkSize: chunk-size, salt: sized<32>, data: octets
+     version: 1, data: base64
+  // version: 2, cipher: code, aead: code, chunkSize: chunk-size, salt: sized<32>, data: base64
 )
 
 chunk-size = 64 / 128 / 256 / 512 / 1024 / 2048 / 4096 / 8192 / 16384 / 32768
@@ -1668,7 +1668,7 @@ recipient = { version: uint8, fingerprint: hex } / partial
 signature-fields = (
      version: 2 / 3, signature-codes, created: utc-time, keyId: key-id, signature-value
   // version: 4 / 5, signature-codes, subpacket-areas, signature-value
-  // version: 6, signature-codes, subpacket-areas, salt: octets, signature-value
+  // version: 6, signature-codes, subpacket-areas, salt: base64, signature-value
 )
 signature-codes = (signatureType: code, hash: code, digestPrefix: sized<2>)
 subpacket-areas = (
@@ -1677,13 +1677,13 @@ subpacket-areas = (
 )
 
 skesk = (
-     version: 4, cipher: code, s2k: s2k, encryptedSessionKey: octets
-  // version: 5 / 6, cipher: code, aead-iv, s2k: s2k, encryptedSessionKey: octets, tag: sized<16>
+     version: 4, cipher: code, s2k: s2k, encryptedSessionKey: base64
+  // version: 5 / 6, cipher: code, aead-iv, s2k: s2k, encryptedSessionKey: base64, tag: sized<16>
 )
 
 one-pass = (
      version: 3, one-pass-codes, keyId: key-id
-  // version: 6, one-pass-codes, salt: octets, fingerprint: hex-sized<32>
+  // version: 6, one-pass-codes, salt: base64, fingerprint: hex-sized<32>
 )
 one-pass-codes = (signatureType: code, hash: code, algorithm: code, last: bool)
 
@@ -1702,7 +1702,7 @@ secret-key = (
      (protection: no-protection, key-pair // locked-key, public-material)
 )
 no-protection = { usage: code-of<0> } / partial
-locked-key = (protection: protection, encryptedSecretKey: octets)
+locked-key = (protection: protection, encryptedSecretKey: base64)
 
 ; With the S2K type 101, there is no IV. The IV of version 5 always has the size for the cipher.
 protection =
@@ -1731,7 +1731,7 @@ gnupg-s2k =
 sub<T> = (type: code-of<T>, ? critical: bool, ? lengthSize: 1 / 2 / 5, ? computed: computed)
 
 signature-subpacket =
-    { sub<0..127>, body: octets }
+    { sub<0..127>, body: base64 }
   / { sub<2>, time: utc-time }
   / { sub<(3 / 9)>, seconds: uint32 }
   / { sub<4>, exportable: bool }
@@ -1747,7 +1747,7 @@ signature-subpacket =
   / { sub<(23 / 27 / 30)>, flags: flags }
   / { sub<25>, primary: bool }
   / { sub<29>, reason: code, text: text }
-  / { sub<31>, algorithm: code, hash: code, digest: octets }
+  / { sub<31>, algorithm: code, hash: code, digest: base64 }
   / { sub<32>, signature: { signature-fields } / partial }
   / { sub<(33 / 35)>, version: uint8, fingerprint: hex }
   / { sub<34>, aeads: [* code] }
@@ -1755,8 +1755,8 @@ signature-subpacket =
   / partial
 
 attribute-subpacket =
-    { sub<0..127>, body: octets }
-  / { sub<1>, format: code, data: octets }
+    { sub<0..127>, body: base64 }
+  / { sub<1>, format: code, data: base64 }
   / partial
 
 ; --- Key material (section 7) ---
@@ -1843,7 +1843,7 @@ signature-value = (
 session-key = (
      algorithm: code-of<(1 / 2 / 3)>, encryptedSessionKey: { c: mpi } / opaque
   // algorithm: code-of<(16 / 20)>, encryptedSessionKey: { c1: mpi, c2: mpi } / opaque
-  // algorithm: code-of<18>, encryptedSessionKey: { ephemeral: mpi, wrappedKey: octets } / opaque
+  // algorithm: code-of<18>, encryptedSessionKey: { ephemeral: mpi, wrappedKey: base64 } / opaque
   // algorithm: code, encryptedSessionKey: opaque
 )
 ; The versions 2 and 3 have a cipher in front of the wrapped key.
@@ -1855,14 +1855,14 @@ session-key-with-cipher = (
   // algorithm: code-of<36>,
      encryptedSessionKey: { ephemeral: sized<56>, mlKem1024: sized<1568>, wrapped-with-cipher }
 )
-wrapped-with-cipher = (cipher: code, wrappedKey: octets)
+wrapped-with-cipher = (cipher: code, wrappedKey: base64)
 session-key-without-cipher = (
-     algorithm: code-of<25>, encryptedSessionKey: { ephemeral: sized<32>, wrappedKey: octets }
-  // algorithm: code-of<26>, encryptedSessionKey: { ephemeral: sized<56>, wrappedKey: octets }
+     algorithm: code-of<25>, encryptedSessionKey: { ephemeral: sized<32>, wrappedKey: base64 }
+  // algorithm: code-of<26>, encryptedSessionKey: { ephemeral: sized<56>, wrappedKey: base64 }
   // algorithm: code-of<35>,
-     encryptedSessionKey: { ephemeral: sized<32>, mlKem768: sized<1088>, wrappedKey: octets }
+     encryptedSessionKey: { ephemeral: sized<32>, mlKem768: sized<1088>, wrappedKey: base64 }
   // algorithm: code-of<36>,
-     encryptedSessionKey: { ephemeral: sized<56>, mlKem1024: sized<1568>, wrappedKey: octets }
+     encryptedSessionKey: { ephemeral: sized<56>, mlKem1024: sized<1568>, wrappedKey: base64 }
 )
 
 ; --- Certificates (section 8) ---
@@ -1894,7 +1894,7 @@ user-facts = (
   ? confidence: uint8,
   ? signatures: [* signature-summary],
 )
-user-id = { described, (userId: text // body: octets), user-facts }
+user-id = { described, (userId: text // body: base64), user-facts }
 user-attribute = { described, user-facts }
 signature-summary = {
   described,
