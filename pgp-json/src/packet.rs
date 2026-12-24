@@ -136,7 +136,6 @@ fn layout(id: u8) -> fn(&mut Transcoder<'_>) -> Result {
         13 => data::user_id,
         17 => data::user_attribute,
         18 => data::protected,
-        20 => data::ocb_encrypted,
         _ => |_| Err(Error::NoMembers),
     }
 }

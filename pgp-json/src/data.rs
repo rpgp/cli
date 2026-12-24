@@ -32,30 +32,14 @@ pub fn protected(packet: &mut Transcoder<'_>) -> Result {
     match packet.number("version", 1)? {
         1 => {}
         2 => {
-            chunked_cipher(packet)?;
+            packet.code("cipher", names::cipher)?;
+            packet.code("aead", names::aead)?;
+            packet.scaled("chunkSize", |size| (size <= 16).then(|| 64 << size))?;
             packet.octets("salt", Len::Octets(32))?;
         }
         _ => return Err(Error::Unsupported("the version is unknown")),
     }
     packet.octets("data", Len::Rest)
-}
-
-/// Converts an OCB Encrypted Data packet of LibrePGP.
-pub fn ocb_encrypted(packet: &mut Transcoder<'_>) -> Result {
-    if packet.number("version", 1)? != 1 {
-        return Err(Error::Unsupported("the version is unknown"));
-    }
-    let aead = chunked_cipher(packet)?;
-    packet.octets("iv", nonce_len(aead)?)?;
-    packet.octets("data", Len::Rest)
-}
-
-/// Returns the AEAD algorithm.
-fn chunked_cipher(packet: &mut Transcoder<'_>) -> Result<u8> {
-    packet.code("cipher", names::cipher)?;
-    let aead = packet.code("aead", names::aead)?;
-    packet.scaled("chunkSize", |size| (size <= 16).then(|| 64 << size))?;
-    Ok(aead)
 }
 
 pub fn nonce_len(aead: u8) -> Result<Len> {

@@ -3,7 +3,8 @@
 Converts OpenPGP packets to JSON and back, without losing an octet.
 
 [SPEC.md](SPEC.md) defines the format. Every sequence of octets has a JSON form, also damaged
-packets and packets of unknown types.
+packets and packets of unknown types. [schema.cddl](schema.cddl) is a schema of the documents, and
+[invalid-documents.md](invalid-documents.md) lists documents that a program has to reject.
 
 ## Convert packets to JSON
 

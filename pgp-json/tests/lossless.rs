@@ -105,32 +105,49 @@ fn version_6_keys_with_usage_255_have_a_body() {
 }
 
 #[test]
-fn version_5_keys_have_an_iv_of_the_block_size() {
-    for (version, iv_len) in [(4, 15), (5, 16)] {
-        let parameters = [&[9, 2, 0, 8][..], &vec![1; iv_len]].concat();
-        let body = match version {
-            4 => [
-                &[4, 0, 0, 0, 0, 27][..],
-                &[2; 32],
-                &[253],
-                &parameters,
-                &[3; 48],
-            ]
-            .concat(),
-            _ => [
-                &[5, 0, 0, 0, 0, 27, 0, 0, 0, 32][..],
-                &[2; 32],
-                &[253, parameters.len() as u8],
-                &parameters,
-                &[0, 0, 0, 48],
-                &[3; 48],
-            ]
-            .concat(),
-        };
-        let packet = first_packet(&[&[0xc5, body.len() as u8], &body[..]].concat());
-        let iv = packet["protection"]["iv"].as_str().unwrap();
-        assert_eq!(iv, octets_to_json(&vec![1; iv_len]), "version {version}");
-        assert_eq!(packet["encryptedSecretKey"], octets_to_json(&[3; 48]));
+fn keys_with_aead_have_an_iv_of_the_nonce_size() {
+    let body = [
+        &[4, 0, 0, 0, 0, 27][..],
+        &[2; 32],
+        &[253, 9, 2, 0, 8],
+        &[1; 15],
+        &[3; 48],
+    ]
+    .concat();
+    let packet = first_packet(&[&[0xc5, body.len() as u8], &body[..]].concat());
+    assert_eq!(packet["protection"]["iv"], octets_to_json(&[1; 15]));
+    assert_eq!(packet["encryptedSecretKey"], octets_to_json(&[3; 48]));
+}
+
+#[test]
+fn packets_of_librepgp_have_a_body() {
+    let public_key = [&[5, 0, 0, 0, 0, 27, 0, 0, 0, 32][..], &[2; 32]].concat();
+    let secret_key = [&public_key[..], &[0, 0, 0, 0, 0, 32], &[3; 34]].concat();
+    let signature = [&[5, 0, 27, 8, 0, 0, 0, 0, 0, 0][..], &[1; 64]].concat();
+    let session_key = [&[5, 9, 2, 0, 8][..], &[1; 15], &[3; 32], &[4; 16]].concat();
+    let encrypted_data = [&[1, 9, 2, 16][..], &[1; 15], &[3; 32]].concat();
+    let packets = [
+        (6, public_key),
+        (5, secret_key),
+        (2, signature),
+        (3, session_key),
+        (20, encrypted_data),
+    ];
+    for (id, body) in packets {
+        let packet = first_packet(&[&[0xc0 | id, body.len() as u8], &body[..]].concat());
+        assert_eq!(packet["body"], octets_to_json(&body), "packet type {id}");
+    }
+}
+
+#[test]
+fn subpackets_of_librepgp_have_a_body() {
+    for id in [34, 37, 38] {
+        let area = [2, id, 2];
+        let body = [&[4, 0, 27, 8, 0, 3][..], &area, &[0; 68]].concat();
+        let packet = first_packet(&[&[0xc2, body.len() as u8], &body[..]].concat());
+        let subpacket = &packet["hashedSubpackets"][0];
+        assert_eq!(subpacket["type"]["code"], id);
+        assert_eq!(subpacket["body"], octets_to_json(&[2]));
     }
 }
 

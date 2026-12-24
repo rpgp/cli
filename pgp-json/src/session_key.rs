@@ -36,11 +36,6 @@ pub fn for_password(packet: &mut Transcoder<'_>) -> Result {
             packet.object("s2k", |s2k| string_to_key(s2k).map(drop))?;
             return packet.octets("encryptedSessionKey", Len::Rest);
         }
-        5 => {
-            let aead = ciphersuite(packet)?;
-            packet.object("s2k", |s2k| string_to_key(s2k).map(drop))?;
-            packet.octets("iv", nonce_len(aead)?)?;
-        }
         6 => packet.counted(1, |packet| {
             let aead = ciphersuite(packet)?;
             packet.counted(1, |packet| {

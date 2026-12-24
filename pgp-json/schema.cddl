@@ -1,0 +1,393 @@
+; The schema of the documents that SPEC.md defines, in CDDL (RFC 8610). It uses
+; the control operators .b64c and .hex of RFC 9741. The sections are those of
+; SPEC.md, and SPEC.md applies if the two differ.
+;
+; A document that does not match the rule "document" is not valid. The schema
+; covers all parts, also those that a decoder ignores. A document that matches
+; can still be invalid, because the schema does not express these rules:
+;
+; - that no object has two members with the same name (section 2)
+; - which characters a text can have, and which of text and data an encoder has
+;   to choose (sections 3 and 3.1)
+; - the end of the range of a time, and whether its date exists (section 3)
+; - the limits of the numbers in an oid (section 3)
+; - that a value fits its count, such as a file name of at most 255 octets, and
+;   that an MPI has at most 65535 bits (section 3)
+; - that only the armor of a cleartext signed message has a text or data, and
+;   always one of them (section 2.1)
+; - that an encoder uses lowercase hex digits, members where they are possible,
+;   and no defaults (sections 3, 4.1, 4.2 and 6)
+; - that a length fits its lengthSize, that the entries of partialBodyLengths
+;   fit the body, and that the Legacy format has only the types 0 to 15
+;   (sections 4.1 and 6)
+; - which members an object with omitted needs, which names omitted can have,
+;   and that there is no length or sha256 for a private value (section 4.5)
+; - that a version 6 secret key cannot have the usage 255 (section 5.6)
+; - that an octetCount has a count octet (section 5.12)
+; - that embedded signatures have members for exactly 16 levels (section 6.1)
+; - that a document with a status has checkedAt, and that a packet number points
+;   to a packet (section 8)
+; - that a revocation is there exactly if the state is revoked (section 8.5)
+
+; --- Document (section 2) ---
+
+document = {
+  formatVersion: 1,
+  (packets: packets, ? certificates: [* certificate] // certificates: [* certificate]),
+  ? armor: armor,
+  ? checkedAt: utc-time,
+  * private-name => any,
+}
+
+armor = {
+  type: text,
+  ? headers: [+ text],
+  ? checksum: sized<3>,
+  ? (text: text // data: base64),
+  * private-name => any,
+}
+
+private-name = text .regexp "[^:]+:.*"
+
+; --- Values (section 3) ---
+
+base64 = text .b64c bytes
+sized<N> = text .b64c (bytes .size N)
+hex = text .hex bytes
+hex-sized<N> = text .hex (bytes .size N)
+key-id = hex-sized<8>
+mpi = base64 .and (text .regexp "([B-Za-z0-9+/].*|A[Q-Za-z0-9+/].*)?")
+; The years 1970 to 2106.
+utc-time = text .regexp "(19[7-9]|20[0-9]|210)[0-9]-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
+uint8 = 0..255
+uint16 = 0..65535
+uint32 = 0..4294967295
+code = { code: uint8, ? name: text }
+code-of<C> = { code: C, ? name: text }
+flags = { octets: base64, ? names: [* text] }
+curve = { oid: text .regexp "[0-2]([.](0|[1-9][0-9]*))+", ? name: text }
+text-or-data = (text: text // data: base64)
+power-of-two = 1 / 2 / 4 / 8 / 16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048 / 4096
+  / 8192 / 16384 / 32768 / 65536 / 131072 / 262144 / 524288 / 1048576 / 2097152
+  / 4194304 / 8388608 / 16777216 / 33554432 / 67108864 / 134217728 / 268435456
+  / 536870912 / 1073741824
+
+; --- Packets (section 4) ---
+
+packets = [* packet, ? last-packet]
+packet = packet-with<header>
+last-packet = raw / packet-with<indeterminate>
+
+header = { ? lengthSize: 1 / 2 / 5, ? partialBodyLengths: [* power-of-two] }
+  / { format: "legacy", ? lengthSize: 1 / 2 / 4 }
+indeterminate = { format: "legacy", lengthSize: 0 }
+
+raw = { raw: base64, ? computed: computed }
+
+; An object with omitted members. The schema does not say which members it needs.
+partial = { omitted: { + text => omitted-value }, * text => any }
+omitted-value = { ? length: uint, ? sha256: hex-sized<32>, ? id: uint }
+
+; An object that has a body where it could have members.
+opaque = { body: base64 } / partial
+
+computed = {
+  ? fingerprint: hex,
+  ? keyId: hex,
+  ? keygrip: hex,
+  ? packets: packets,
+  ? secretKey: secret-material,
+  ? warnings: [* text],
+  ? signer: hex,
+  ? status: status,
+  ? octets: base64,
+  ? offset: uint,
+  ? length: uint,
+  * private-name => any,
+}
+
+common<T, H> = (type: code-of<T>, ? header: H, ? computed: computed)
+
+; --- Packet types (section 5) ---
+
+packet-with<H> =
+    { common<0..63, H>, body: base64 }
+  / { common<1, H>, pkesk }
+  / { common<2, H>, signature-fields }
+  / { common<3, H>, skesk }
+  / { common<4, H>, one-pass }
+  / { common<(5 / 7), H>, secret-key }
+  / { common<(6 / 14), H>, public-key }
+  / { common<8, H>, algorithm: code, data: base64 }
+  / { common<11, H>, format: code, fileName: text, date: utc-time, text-or-data }
+  / { common<13, H>, userId: text }
+  / { common<17, H>, subpackets: [* attribute-subpacket] }
+  / { common<18, H>, protected-data }
+  / partial
+
+protected-data = (
+     version: 1, data: base64
+  // version: 2, cipher: code, aead: code, chunkSize: chunk-size, salt: sized<32>, data: base64
+)
+
+chunk-size = 64 / 128 / 256 / 512 / 1024 / 2048 / 4096 / 8192 / 16384 / 32768
+  / 65536 / 131072 / 262144 / 524288 / 1048576 / 2097152 / 4194304
+
+aead-iv = (
+     aead: code-of<1>, iv: sized<16>
+  // aead: code-of<2>, iv: sized<15>
+  // aead: code-of<3>, iv: sized<12>
+)
+
+pkesk = (
+     version: 2 / 3, keyId: key-id, (session-key // session-key-with-cipher)
+  // version: 6, ? recipient: recipient, (session-key // session-key-without-cipher)
+)
+recipient = { version: uint8, fingerprint: hex } / partial
+
+signature-fields = (
+     version: 2 / 3, signature-codes, created: utc-time, keyId: key-id, signature-value
+  // version: 4, signature-codes, subpacket-areas, signature-value
+  // version: 6, signature-codes, subpacket-areas, salt: base64, signature-value
+)
+signature-codes = (signatureType: code, hash: code, digestPrefix: sized<2>)
+subpacket-areas = (
+  hashedSubpackets: [* signature-subpacket],
+  unhashedSubpackets: [* signature-subpacket],
+)
+
+skesk = (
+     version: 4, cipher: code, s2k: s2k, encryptedSessionKey: base64
+  // version: 6, cipher: code, aead-iv, s2k: s2k, encryptedSessionKey: base64, tag: sized<16>
+)
+
+one-pass = (
+     version: 3, one-pass-codes, keyId: key-id
+  // version: 6, one-pass-codes, salt: base64, fingerprint: hex-sized<32>
+)
+one-pass-codes = (signatureType: code, hash: code, algorithm: code, last: bool)
+
+public-key = (
+     version: 2 / 3, created: utc-time, expiresAfterDays: uint16, public-material
+  // version: 4 / 6, created: utc-time, public-material
+)
+
+; Only the versions 2 to 4 have a checksum.
+secret-key = (
+     version: 2 / 3, created: utc-time, expiresAfterDays: uint16,
+     (protection: no-protection, key-pair, checksum: sized<2> // locked-key, public-material)
+  // version: 4, created: utc-time,
+     (protection: no-protection, key-pair, checksum: sized<2> // locked-key, public-material)
+  // version: 6, created: utc-time,
+     (protection: no-protection, key-pair // locked-key, public-material)
+)
+no-protection = { usage: code-of<0> } / partial
+locked-key = (protection: protection, encryptedSecretKey: base64)
+
+; With the S2K type 101, there is no IV.
+protection =
+    { usage: code-of<1..4>, iv: sized<8> }
+  / { usage: code-of<7..13>, iv: sized<16> }
+  / { usage: code-of<(254 / 255)>, cipher-iv, s2k: password-s2k / partial }
+  / { usage: code-of<253>, cipher: code, aead-iv, s2k: password-s2k / partial }
+  / { usage: code-of<253..255>, cipher: code, ? aead: code, s2k: gnupg-s2k }
+  / partial
+cipher-iv = (cipher: code-of<1..4>, iv: sized<8> // cipher: code-of<7..13>, iv: sized<16>)
+
+s2k = password-s2k / gnupg-s2k / partial
+password-s2k =
+    { type: code-of<0>, hash: code }
+  / { type: code-of<1>, hash: code, salt: sized<8> }
+  / { type: code-of<3>, hash: code, salt: sized<8>, octetCount: 1024..65011712 }
+  / { type: code-of<4>, salt: sized<16>, passes: uint8, parallelism: uint8, memoryKiB: memory }
+memory = power-of-two / 2147483648
+gnupg-s2k =
+    { type: code-of<101>, hash: code, mode: code-of<1> }
+  / { type: code-of<101>, hash: code, mode: code-of<2>, serialNumber: hex }
+
+; --- Subpackets (section 6) ---
+
+sub<T> = (type: code-of<T>, ? critical: bool, ? lengthSize: 1 / 2 / 5, ? computed: computed)
+
+signature-subpacket =
+    { sub<0..127>, body: base64 }
+  / { sub<2>, time: utc-time }
+  / { sub<(3 / 9)>, seconds: uint32 }
+  / { sub<4>, exportable: bool }
+  / { sub<5>, level: uint8, amount: uint8 }
+  / { sub<(6 / 24 / 26 / 28)>, text: text }
+  / { sub<7>, revocable: bool }
+  / { sub<11>, ciphers: [* code] }
+  / { sub<12>, sensitive: bool, algorithm: code, fingerprint: hex }
+  / { sub<16>, keyId: key-id }
+  / { sub<20>, flags: { octets: sized<4>, ? names: [* text] }, notationName: text, text-or-data }
+  / { sub<21>, hashes: [* code] }
+  / { sub<22>, compressions: [* code] }
+  / { sub<(23 / 27 / 30)>, flags: flags }
+  / { sub<25>, primary: bool }
+  / { sub<29>, reason: code, text: text }
+  / { sub<31>, algorithm: code, hash: code, digest: base64 }
+  / { sub<32>, signature: { signature-fields } / partial }
+  / { sub<(33 / 35)>, version: uint8, fingerprint: hex }
+  / { sub<39>, ciphersuites: [* { cipher: code, aead: code }] }
+  / partial
+
+; All eight bits of the type octet are the type, so there is no critical bit.
+attribute<T> = (type: code-of<T>, ? lengthSize: 1 / 2 / 5, ? computed: computed)
+attribute-subpacket =
+    { attribute<0..255>, body: base64 }
+  / { attribute<1>, format: code, data: base64 }
+  / partial
+
+; --- Key material (section 7) ---
+
+rsa-public = { n: mpi, e: mpi }
+rsa-secret = { d: mpi, p: mpi, q: mpi, u: mpi }
+elgamal-public = { p: mpi, g: mpi, y: mpi }
+dsa-public = { p: mpi, q: mpi, g: mpi, y: mpi }
+dl-secret = { x: mpi }
+ecdh-public = { curve: curve, point: mpi, kdf: { hash: code, cipher: code } / partial }
+ec-public = { curve: curve, point: mpi }
+ec-secret = { secret: mpi }
+x25519-key = { x25519: sized<32> }
+x448-key = { x448: sized<56> }
+ed25519-key = { ed25519: sized<32> }
+ed448-key = { ed448: sized<57> }
+mldsa65-public = { ed25519: sized<32>, mlDsa65: sized<1952> }
+mldsa65-secret = { ed25519: sized<32>, mlDsa65: sized<32> }
+mldsa87-public = { ed448: sized<57>, mlDsa87: sized<2592> }
+mldsa87-secret = { ed448: sized<57>, mlDsa87: sized<32> }
+slhdsa-key<N> = { slhDsa: sized<N> }
+mlkem768-public = { x25519: sized<32>, mlKem768: sized<1184> }
+mlkem768-secret = { x25519: sized<32>, mlKem768: sized<64> }
+mlkem1024-public = { x448: sized<56>, mlKem1024: sized<1568> }
+mlkem1024-secret = { x448: sized<56>, mlKem1024: sized<64> }
+
+public-material = (
+     algorithm: code-of<(1 / 2 / 3)>, publicKey: rsa-public / opaque
+  // algorithm: code-of<(16 / 20)>, publicKey: elgamal-public / opaque
+  // algorithm: code-of<17>, publicKey: dsa-public / opaque
+  // algorithm: code-of<18>, publicKey: ecdh-public / opaque
+  // algorithm: code-of<(19 / 22)>, publicKey: ec-public / opaque
+  // algorithm: code-of<25>, publicKey: x25519-key / opaque
+  // algorithm: code-of<26>, publicKey: x448-key / opaque
+  // algorithm: code-of<27>, publicKey: ed25519-key / opaque
+  // algorithm: code-of<28>, publicKey: ed448-key / opaque
+  // algorithm: code-of<30>, publicKey: mldsa65-public / opaque
+  // algorithm: code-of<31>, publicKey: mldsa87-public / opaque
+  // algorithm: code-of<(32 / 33)>, publicKey: slhdsa-key<32> / opaque
+  // algorithm: code-of<34>, publicKey: slhdsa-key<64> / opaque
+  // algorithm: code-of<35>, publicKey: mlkem768-public / opaque
+  // algorithm: code-of<36>, publicKey: mlkem1024-public / opaque
+  // algorithm: code, publicKey: opaque
+)
+
+key-pair = (
+     algorithm: code-of<(1 / 2 / 3)>, publicKey: rsa-public / opaque, secretKey: rsa-secret / opaque
+  // algorithm: code-of<(16 / 20)>, publicKey: elgamal-public / opaque, secretKey: dl-secret / opaque
+  // algorithm: code-of<17>, publicKey: dsa-public / opaque, secretKey: dl-secret / opaque
+  // algorithm: code-of<18>, publicKey: ecdh-public / opaque, secretKey: ec-secret / opaque
+  // algorithm: code-of<(19 / 22)>, publicKey: ec-public / opaque, secretKey: ec-secret / opaque
+  // algorithm: code-of<25>, publicKey: x25519-key / opaque, secretKey: x25519-key / opaque
+  // algorithm: code-of<26>, publicKey: x448-key / opaque, secretKey: x448-key / opaque
+  // algorithm: code-of<27>, publicKey: ed25519-key / opaque, secretKey: ed25519-key / opaque
+  // algorithm: code-of<28>, publicKey: ed448-key / opaque, secretKey: ed448-key / opaque
+  // algorithm: code-of<30>, publicKey: mldsa65-public / opaque, secretKey: mldsa65-secret / opaque
+  // algorithm: code-of<31>, publicKey: mldsa87-public / opaque, secretKey: mldsa87-secret / opaque
+  // algorithm: code-of<(32 / 33)>, publicKey: slhdsa-key<32> / opaque,
+     secretKey: slhdsa-key<64> / opaque
+  // algorithm: code-of<34>, publicKey: slhdsa-key<64> / opaque, secretKey: slhdsa-key<128> / opaque
+  // algorithm: code-of<35>, publicKey: mlkem768-public / opaque, secretKey: mlkem768-secret / opaque
+  // algorithm: code-of<36>, publicKey: mlkem1024-public / opaque, secretKey: mlkem1024-secret / opaque
+  // algorithm: code, publicKey: opaque, secretKey: opaque
+)
+
+; A secret key in "computed", where the algorithm is in the packet.
+secret-material = rsa-secret / dl-secret / ec-secret / x25519-key / x448-key
+  / ed25519-key / ed448-key / mldsa65-secret / mldsa87-secret / slhdsa-key<64>
+  / slhdsa-key<128> / mlkem768-secret / mlkem1024-secret / opaque
+
+signature-value = (
+     algorithm: code-of<(1 / 2 / 3)>, signature: { s: mpi } / opaque
+  // algorithm: code-of<(16 / 17 / 19 / 20 / 22)>, signature: { r: mpi, s: mpi } / opaque
+  // algorithm: code-of<27>, signature: { ed25519: sized<64> } / opaque
+  // algorithm: code-of<28>, signature: { ed448: sized<114> } / opaque
+  // algorithm: code-of<30>, signature: { ed25519: sized<64>, mlDsa65: sized<3309> } / opaque
+  // algorithm: code-of<31>, signature: { ed448: sized<114>, mlDsa87: sized<4627> } / opaque
+  // algorithm: code-of<32>, signature: slhdsa-key<7856> / opaque
+  // algorithm: code-of<33>, signature: slhdsa-key<17088> / opaque
+  // algorithm: code-of<34>, signature: slhdsa-key<29792> / opaque
+  // algorithm: code, signature: opaque
+)
+
+session-key = (
+     algorithm: code-of<(1 / 2 / 3)>, encryptedSessionKey: { c: mpi } / opaque
+  // algorithm: code-of<(16 / 20)>, encryptedSessionKey: { c1: mpi, c2: mpi } / opaque
+  // algorithm: code-of<18>, encryptedSessionKey: { ephemeral: mpi, wrappedKey: base64 } / opaque
+  // algorithm: code, encryptedSessionKey: opaque
+)
+; The versions 2 and 3 have a cipher in front of the wrapped key.
+session-key-with-cipher = (
+     algorithm: code-of<25>, encryptedSessionKey: { ephemeral: sized<32>, wrapped-with-cipher }
+  // algorithm: code-of<26>, encryptedSessionKey: { ephemeral: sized<56>, wrapped-with-cipher }
+  // algorithm: code-of<35>,
+     encryptedSessionKey: { ephemeral: sized<32>, mlKem768: sized<1088>, wrapped-with-cipher }
+  // algorithm: code-of<36>,
+     encryptedSessionKey: { ephemeral: sized<56>, mlKem1024: sized<1568>, wrapped-with-cipher }
+)
+wrapped-with-cipher = (cipher: code, wrappedKey: base64)
+session-key-without-cipher = (
+     algorithm: code-of<25>, encryptedSessionKey: { ephemeral: sized<32>, wrappedKey: base64 }
+  // algorithm: code-of<26>, encryptedSessionKey: { ephemeral: sized<56>, wrappedKey: base64 }
+  // algorithm: code-of<35>,
+     encryptedSessionKey: { ephemeral: sized<32>, mlKem768: sized<1088>, wrappedKey: base64 }
+  // algorithm: code-of<36>,
+     encryptedSessionKey: { ephemeral: sized<56>, mlKem1024: sized<1568>, wrappedKey: base64 }
+)
+
+; --- Certificates (section 8) ---
+
+certificate = {
+  primaryKey: key,
+  ? userIds: [* user-id],
+  ? userAttributes: [* user-attribute],
+  ? subkeys: [* key],
+  * private-name => any,
+}
+described = (? packet: uint, ? status: status, * private-name => any)
+key = {
+  described,
+  version: uint8,
+  fingerprint: hex,
+  ? keyId: hex,
+  ? keygrip: hex,
+  ? created: utc-time,
+  ? algorithm: code,
+  ? bitLength: uint,
+  ? curve: curve,
+  ? keyFlags: flags,
+  ? signatures: [* signature-summary],
+}
+user-facts = (
+  ? created: utc-time,
+  ? primary: bool,
+  ? confidence: uint8,
+  ? signatures: [* signature-summary],
+)
+user-id = { described, (userId: text // body: base64), user-facts }
+user-attribute = { described, user-facts }
+signature-summary = {
+  described,
+  ? signatureType: code,
+  ? created: utc-time,
+  ? fingerprint: hex,
+  ? keyId: hex,
+}
+status = {
+  state: "valid" / "expired" / "revoked" / "invalid" / "unknown",
+  ? expires: utc-time,
+  ? revocation: revocation,
+  ? warnings: [* text],
+  * private-name => any,
+}
+revocation = { time: utc-time, hard: bool, ? reason: code, ? text: text, * private-name => any }

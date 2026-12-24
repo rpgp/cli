@@ -2,6 +2,7 @@ use pgp_json::{Document, Error, Packet, Packets, names, to_text};
 use serde_json::{Value, json};
 
 const SPEC: &str = include_str!("../SPEC.md");
+const INVALID: &str = include_str!("../invalid-documents.md");
 const EXAMPLES: usize = 7;
 const V4_PUBLIC_KEY: &str = include_str!("../../pgp-dump/tests/fixtures/v4-public-key.asc");
 
@@ -128,15 +129,14 @@ fn subpackets_have_the_names_of_the_registries() {
             count += 1;
         }
     }
-    assert_eq!(count, 27);
+    assert_eq!(count, 26);
 }
 
 #[test]
 fn invalid_documents_are_rejected() {
-    let (_, appendix) = SPEC.split_once("## Appendix B. Invalid documents").unwrap();
     let mut accepted = Vec::new();
     let mut count = 0;
-    for row in appendix.lines().filter(|line| line.contains("`{ ")) {
+    for row in INVALID.lines().filter(|line| line.contains("`{ ")) {
         let (number, rest) = row.trim_start_matches("| ").split_once(" | `").unwrap();
         let (json, _) = rest.split_once("` | ").unwrap();
         serde_json::from_str::<Value>(json).unwrap();
@@ -146,7 +146,7 @@ fn invalid_documents_are_rejected() {
         }
         count += 1;
     }
-    assert_eq!(count, 58);
+    assert_eq!(count, 59);
     assert!(accepted.is_empty(), "{accepted:?}");
 }
 

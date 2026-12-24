@@ -148,7 +148,6 @@ fn signature_members(id: u8, subpacket: &mut Transcoder<'_>) -> Result {
             subpacket.number("version", 1)?;
             subpacket.hex("fingerprint", Len::Rest)
         }
-        34 => subpacket.codes("aeads", names::aead),
         39 => subpacket.list("ciphersuites", decode_ciphersuite, |suite| {
             transcoder::encode_members(suite, &[], ciphersuite)
         }),

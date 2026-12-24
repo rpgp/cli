@@ -220,7 +220,7 @@ impl Packet {
             11 => "5.8 Literal Data (11)",
             13 => "5.9 User ID (13)",
             17 => "5.10 User Attribute (17)",
-            18 | 20 => "5.11 Encrypted data (18, 20)",
+            18 => "5.11 Symmetrically Encrypted and Integrity Protected Data (18)",
             _ => "5. Packet types",
         }
     }
@@ -398,11 +398,17 @@ mod tests {
         // Headers have no row, integers are not split in the JSON, and short objects such as
         // armor share a line.
         let only_in_one = ["3.2", "3.7.1", "4", "4.2", "6.1", "6.2.2", "7", "11.2"];
+        let with_ocb_packets = ["gnupg-ocb.asc", "v4-signed-encrypted.asc"];
+        let only_in_rows = ["9.3", "9.6"];
         for (name, data) in setup_fixtures() {
             let (rows, lines) = sections_of_rows_and_lines(&name, &data);
             let collect = |sections: Vec<Sections>| {
                 let sections = sections.into_iter().map(|sections| sections.rfc);
-                let sections = sections.filter(|(_, number)| !only_in_one.contains(number));
+                let sections = sections.filter(|(_, number)| {
+                    let is_in_body =
+                        with_ocb_packets.contains(&&*name) && only_in_rows.contains(number);
+                    !only_in_one.contains(number) && !is_in_body
+                });
                 sections.collect::<BTreeSet<_>>()
             };
             let rows = collect(rows);

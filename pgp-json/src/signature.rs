@@ -20,7 +20,7 @@ pub fn signature(packet: &mut Transcoder<'_>) -> Result {
             packet.code("hash", names::hash)?;
             algorithm
         }
-        4..=6 => {
+        4 | 6 => {
             packet.code("signatureType", names::signature_type)?;
             let algorithm = packet.code("algorithm", names::public_key_algorithm)?;
             packet.code("hash", names::hash)?;
