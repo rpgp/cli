@@ -155,7 +155,7 @@ A reader or consumer MUST ignore members that it does not know in these places. 
 The format changes in these ways:
 
 - **New descriptions.** A later revision of this document can add members in the places of section 2.3. They do not change the octets, so the format version stays the same.
-- **New members for octets.** A later revision can define members for an object that has a `body` under this revision, for example for a new algorithm or a new packet type. The format version stays the same. A reader of this revision rejects such an object, because it does not know the members. It never converts the object to wrong octets.
+- **New members for octets.** A later revision can define members for an object that has a `body` under this revision, for example for a new algorithm or a new packet type. The format version stays the same. A reader that implements this revision rejects the object because it does not recognize the new members.
 - **Other changes.** Any change that gives an existing member another meaning, or that makes a reader produce other octets for a document of this revision, needs a new format version.
 
 A writer that wants every reader of format version 1 to accept a document uses `body` for objects that this revision cannot represent with members.
@@ -264,7 +264,7 @@ Three kinds of objects have either their own members or a `body` with the type b
 | A subpacket (section 6) | Everything after the subpacket type |
 | Key material (section 7) | All octets of the material |
 
-A writer MUST use the members if they give back the same octets, and `body` if they do not. The only exception is an embedded signature that is nested more than 16 levels deep (section 6.1). The members do not give back the same octets in these cases:
+A writer MUST use the members if they reproduce the original octets and `body` otherwise. The only exception is an embedded signature that is nested more than 16 levels deep (section 6.1). The members cannot reproduce the original octets in these cases:
 
 - The packet type, the subpacket type, the version or the algorithm has no members in this document.
 - A field is cut off, or octets follow the last field.
@@ -335,7 +335,7 @@ These rules apply:
 - The octets in `raw` can be left out as well. The entry then has only `omitted`, and optionally `computed`.
 - If a value is left out because it is private, the writer MUST NOT give its `length` or `sha256`. Anyone could check a guess with them.
 
-A document with `omitted` does not give back all octets. A reader MUST reject it, unless it gets the missing octets from somewhere else. This document does not define how. The reader MUST then check the octets against `length` and `sha256`, if these are present, and MUST reject the document if they differ.
+A reader MUST reject a document with `omitted` unless it can obtain the missing octets from another source. How it obtains them is outside the scope of this specification. The reader MUST then check the octets against `length` and `sha256`, if these are present, and MUST reject the document if they differ.
 
 ## 5. Packet types
 
@@ -789,8 +789,6 @@ The members `status`, `keyFlags`, `primary` and the `created` of a user ID depen
 | Process a file with many certificates | One document for each certificate (section 9.4) |
 | Share a file without private values | `packets` with these values in `omitted` |
 
-Other combinations are possible.
-
 ### 9.2 Objects in other formats
 
 Other formats can contain a packet, a subpacket, key material, a certificate or a status without the document around it. The rules for the object stay the same. The other format has to say which `formatVersion` applies and, for a status, which time.
@@ -813,21 +811,21 @@ A program can read and write a document one packet at a time, because no packet 
 ### 10.1 Writers
 
 - A writer MUST accept any octets.
-- A writer MUST only write `packets` that give back the octets they were made from, except for members in `omitted`. The simplest way to ensure this is to convert each object back, and to use a `body` if the result differs.
+- A writer MUST only write `packets` that reproduce the original octets, except for members in `omitted`. The simplest way to ensure this is to convert each object back, and to use a `body` if the result differs.
 - A writer MUST choose between members and `body` as section 4.2 says, between `text` and `data` as section 3.1 says, and MUST leave out the defaults of the sections 4.1 and 6. Two writers then give the same packets for the same octets.
 - A writer SHOULD write members in the order of the tables in this document. This makes documents easy to compare.
 - A writer SHOULD limit how deeply and how much it decompresses for `computed`.
 
 ### 10.2 Readers
 
-A reader gives back exactly the octets that the `packets` of a document stand for, or it rejects the document. It MUST NOT repair a document or guess a value.
+A reader either returns the exact octets represented by `packets` or rejects the document. It MUST NOT repair a document or guess a value.
 
 A reader MUST reject a document in any of these cases:
 
 - An object anywhere in the document has two members with the same name.
 - The format version is unknown.
 - The document has no `packets`.
-- A required member is missing, or is in `omitted` and the reader cannot get it from somewhere else.
+- A required member is missing, or is in `omitted` and the reader cannot obtain it from another source.
 - An object has a member that this document does not define for it. This does not apply to the places in section 2.3.
 - An object has both a `body` and members of its own, or neither.
 - A value has the wrong type or size, or cannot be encoded in its field. Examples are a time after `"2106-02-07T06:28:15Z"`, and an `octetCount` that no count octet stands for.
@@ -1917,7 +1915,7 @@ The schema does not express these rules:
 
 ## Appendix B. Invalid documents
 
-A reader rejects each of these documents. The first column is only a number for reference.
+A reader rejects each of these documents.
 
 | Number | Document | Why it is invalid |
 | --- | --- | --- |
