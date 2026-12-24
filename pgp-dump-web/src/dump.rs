@@ -107,7 +107,7 @@ impl Dump {
             hex: false,
             full: false,
             mpis,
-            offsets: true,
+            offsets: false,
             color: false,
             width: TEXT_WIDTH,
             secrets: &self.secrets,

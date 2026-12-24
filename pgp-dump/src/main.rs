@@ -38,9 +38,9 @@ struct Args {
     #[arg(short, long)]
     mpis: bool,
 
-    /// Leave out where packets start, so that dumps are easier to compare
-    #[arg(long, conflicts_with_all = ["hex", "interactive"])]
-    no_offsets: bool,
+    /// Show where packets start
+    #[arg(long)]
+    offsets: bool,
 
     /// Browse the packets in the terminal, where `?` lists the keys
     #[arg(short, long, conflicts_with = "full")]
@@ -102,7 +102,7 @@ fn run(args: Args) -> Result<()> {
         hex: args.hex,
         full: args.full,
         mpis: args.mpis,
-        offsets: !args.no_offsets,
+        offsets: args.offsets,
         color: AutoStream::choice(&stdout) != ColorChoice::Never,
         width,
         secrets: &secrets,
