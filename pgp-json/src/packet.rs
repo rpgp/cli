@@ -56,7 +56,7 @@ impl Packet {
     ///
     /// # Errors
     ///
-    /// If the members are not valid, or if some are left out.
+    /// If the members are not valid.
     pub fn encode(&self, is_last: bool) -> Result<Vec<u8>> {
         let Self(object) = self;
         if object.contains_key("raw") {
@@ -66,9 +66,6 @@ impl Packet {
             return transcoder::encode_members(object, &["computed"], |packet| {
                 packet.octets("raw", transcoder::Len::Rest)
             });
-        }
-        if object.contains_key("omitted") {
-            return Err(Error::Omitted);
         }
         let id = self.id().ok_or(Error::InvalidValue("type"))?;
         let header = match object.get("header") {

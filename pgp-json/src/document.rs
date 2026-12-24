@@ -16,8 +16,7 @@ const FORMAT_VERSION: u32 = 1;
 #[serde(rename_all = "camelCase")]
 pub struct Document {
     format_version: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    packets: Option<Vec<Packet>>,
+    packets: Vec<Packet>,
     /// All other members, such as `armor`. They do not change the octets.
     #[serde(flatten, deserialize_with = "object::deserialize")]
     pub others: Map<String, Value>,
@@ -27,29 +26,28 @@ impl Document {
     pub fn new(packets: impl IntoIterator<Item = Packet>) -> Self {
         Self {
             format_version: FORMAT_VERSION,
-            packets: Some(packets.into_iter().collect()),
+            packets: packets.into_iter().collect(),
             others: Map::new(),
         }
     }
 
-    /// Returns the packets, or none if the document only describes certificates.
+    /// Returns the packets in the order of their octets.
     pub fn packets(&self) -> &[Packet] {
-        self.packets.as_deref().unwrap_or_default()
+        &self.packets
     }
 
     /// Returns the octets of all packets.
     ///
     /// # Errors
     ///
-    /// If there are no `packets`, or if one of them is not valid.
+    /// If the format version is unknown, or if a packet is not valid.
     pub fn encode(&self) -> Result<Vec<u8>> {
         if self.format_version != FORMAT_VERSION {
             return Err(Error::FormatVersion);
         }
-        let packets = self.packets.as_ref().ok_or(Error::Missing("packets"))?;
         let mut octets = Vec::new();
-        for (index, packet) in packets.iter().enumerate() {
-            let packet = packet.encode(index + 1 == packets.len());
+        for (index, packet) in self.packets.iter().enumerate() {
+            let packet = packet.encode(index + 1 == self.packets.len());
             octets.extend(packet.map_err(|err| err.within(format!("packets[{index}]")))?);
         }
         Ok(octets)

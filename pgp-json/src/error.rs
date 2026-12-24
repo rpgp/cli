@@ -32,8 +32,6 @@ pub enum Error {
     UnknownMember(#[error(not(source))] String),
     #[display("`{_0}` has the wrong type or size, or is out of range")]
     InvalidValue(#[error(not(source))] &'static str),
-    #[display("some members are left out")]
-    Omitted,
     #[display("only the last packet can have an indeterminate length or raw octets")]
     NotLast,
     #[display("in {place}: {err}")]

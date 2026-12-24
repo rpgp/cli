@@ -93,9 +93,6 @@ pub fn encode_members(
     common: &[&'static str],
     layout: impl FnOnce(&mut Transcoder<'_>) -> Result,
 ) -> Result<Vec<u8>> {
-    if object.contains_key("omitted") {
-        return Err(Error::Omitted);
-    }
     let mut encoder = Transcoder::encoder(object);
     encoder.used.extend(common);
     layout(&mut encoder)?;

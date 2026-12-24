@@ -20,22 +20,16 @@
 ; - that a length fits its lengthSize, that the entries of partialBodyLengths
 ;   fit the body, and that the Legacy format has only the types 0 to 15
 ;   (sections 4.1 and 6)
-; - which members an object with omitted needs, which names omitted can have,
-;   and that there is no length or sha256 for a private value (section 4.5)
 ; - that a version 6 secret key cannot have the usage 255 (section 5.6)
 ; - that an octetCount has a count octet (section 5.12)
 ; - that embedded signatures have members for exactly 16 levels (section 6.1)
-; - that a document with a status has checkedAt, and that a packet number points
-;   to a packet (section 8)
-; - that a revocation is there exactly if the state is revoked (section 8.5)
 
 ; --- Document (section 2) ---
 
 document = {
   formatVersion: 1,
-  (packets: packets, ? certificates: [* certificate] // certificates: [* certificate]),
+  packets: packets,
   ? armor: armor,
-  ? checkedAt: utc-time,
   * private-name => any,
 }
 
@@ -84,23 +78,15 @@ indeterminate = { format: "legacy", lengthSize: 0 }
 
 raw = { raw: base64, ? computed: computed }
 
-; An object with omitted members. The schema does not say which members it needs.
-partial = { omitted: { + text => omitted-value }, * text => any }
-omitted-value = { ? length: uint, ? sha256: hex-sized<32>, ? id: uint }
-
 ; An object that has a body where it could have members.
-opaque = { body: base64 } / partial
+opaque = { body: base64 }
 
 computed = {
   ? fingerprint: hex,
   ? keyId: hex,
-  ? keygrip: hex,
   ? packets: packets,
   ? secretKey: secret-material,
   ? warnings: [* text],
-  ? signer: hex,
-  ? status: status,
-  ? octets: base64,
   ? offset: uint,
   ? length: uint,
   * private-name => any,
@@ -123,7 +109,6 @@ packet-with<H> =
   / { common<13, H>, userId: text }
   / { common<17, H>, subpackets: [* attribute-subpacket] }
   / { common<18, H>, protected-data }
-  / partial
 
 protected-data = (
      version: 1, data: base64
@@ -143,7 +128,7 @@ pkesk = (
      version: 2 / 3, keyId: key-id, (session-key // session-key-with-cipher)
   // version: 6, ? recipient: recipient, (session-key // session-key-without-cipher)
 )
-recipient = { version: uint8, fingerprint: hex } / partial
+recipient = { version: uint8, fingerprint: hex }
 
 signature-fields = (
      version: 2 / 3, signature-codes, created: utc-time, keyId: key-id, signature-value
@@ -181,20 +166,19 @@ secret-key = (
   // version: 6, created: utc-time,
      (protection: no-protection, key-pair // locked-key, public-material)
 )
-no-protection = { usage: code-of<0> } / partial
+no-protection = { usage: code-of<0> }
 locked-key = (protection: protection, encryptedSecretKey: base64)
 
 ; With the S2K type 101, there is no IV.
 protection =
     { usage: code-of<1..4>, iv: sized<8> }
   / { usage: code-of<7..13>, iv: sized<16> }
-  / { usage: code-of<(254 / 255)>, cipher-iv, s2k: password-s2k / partial }
-  / { usage: code-of<253>, cipher: code, aead-iv, s2k: password-s2k / partial }
+  / { usage: code-of<(254 / 255)>, cipher-iv, s2k: password-s2k }
+  / { usage: code-of<253>, cipher: code, aead-iv, s2k: password-s2k }
   / { usage: code-of<253..255>, cipher: code, ? aead: code, s2k: gnupg-s2k }
-  / partial
 cipher-iv = (cipher: code-of<1..4>, iv: sized<8> // cipher: code-of<7..13>, iv: sized<16>)
 
-s2k = password-s2k / gnupg-s2k / partial
+s2k = password-s2k / gnupg-s2k
 password-s2k =
     { type: code-of<0>, hash: code }
   / { type: code-of<1>, hash: code, salt: sized<8> }
@@ -227,17 +211,15 @@ signature-subpacket =
   / { sub<25>, primary: bool }
   / { sub<29>, reason: code, text: text }
   / { sub<31>, algorithm: code, hash: code, digest: base64 }
-  / { sub<32>, signature: { signature-fields } / partial }
+  / { sub<32>, signature: { signature-fields } }
   / { sub<(33 / 35)>, version: uint8, fingerprint: hex }
   / { sub<39>, ciphersuites: [* { cipher: code, aead: code }] }
-  / partial
 
 ; All eight bits of the type octet are the type, so there is no critical bit.
 attribute<T> = (type: code-of<T>, ? lengthSize: 1 / 2 / 5, ? computed: computed)
 attribute-subpacket =
     { attribute<0..255>, body: base64 }
   / { attribute<1>, format: code, data: base64 }
-  / partial
 
 ; --- Key material (section 7) ---
 
@@ -246,7 +228,7 @@ rsa-secret = { d: mpi, p: mpi, q: mpi, u: mpi }
 elgamal-public = { p: mpi, g: mpi, y: mpi }
 dsa-public = { p: mpi, q: mpi, g: mpi, y: mpi }
 dl-secret = { x: mpi }
-ecdh-public = { curve: curve, point: mpi, kdf: { hash: code, cipher: code } / partial }
+ecdh-public = { curve: curve, point: mpi, kdf: { hash: code, cipher: code } }
 ec-public = { curve: curve, point: mpi }
 ec-secret = { secret: mpi }
 x25519-key = { x25519: sized<32> }
@@ -344,50 +326,3 @@ session-key-without-cipher = (
   // algorithm: code-of<36>,
      encryptedSessionKey: { ephemeral: sized<56>, mlKem1024: sized<1568>, wrappedKey: base64 }
 )
-
-; --- Certificates (section 8) ---
-
-certificate = {
-  primaryKey: key,
-  ? userIds: [* user-id],
-  ? userAttributes: [* user-attribute],
-  ? subkeys: [* key],
-  * private-name => any,
-}
-described = (? packet: uint, ? status: status, * private-name => any)
-key = {
-  described,
-  version: uint8,
-  fingerprint: hex,
-  ? keyId: hex,
-  ? keygrip: hex,
-  ? created: utc-time,
-  ? algorithm: code,
-  ? bitLength: uint,
-  ? curve: curve,
-  ? keyFlags: flags,
-  ? signatures: [* signature-summary],
-}
-user-facts = (
-  ? created: utc-time,
-  ? primary: bool,
-  ? confidence: uint8,
-  ? signatures: [* signature-summary],
-)
-user-id = { described, (userId: text // body: base64), user-facts }
-user-attribute = { described, user-facts }
-signature-summary = {
-  described,
-  ? signatureType: code,
-  ? created: utc-time,
-  ? fingerprint: hex,
-  ? keyId: hex,
-}
-status = {
-  state: "valid" / "expired" / "revoked" / "invalid" / "unknown",
-  ? expires: utc-time,
-  ? revocation: revocation,
-  ? warnings: [* text],
-  * private-name => any,
-}
-revocation = { time: utc-time, hard: bool, ? reason: code, ? text: text, * private-name => any }

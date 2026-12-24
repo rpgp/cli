@@ -3,8 +3,12 @@
 Converts OpenPGP packets to JSON and back, without losing an octet.
 
 [SPEC.md](SPEC.md) defines the format. Every sequence of octets has a JSON form, also damaged
-packets and packets of unknown types. [schema.cddl](schema.cddl) is a schema of the documents, and
-[invalid-documents.md](invalid-documents.md) lists documents that a program has to reject.
+packets and packets of unknown types. The format shows what the packets say, and does not check
+whether keys and signatures are valid.
+
+- [examples.md](examples.md) has complete documents with their armored data.
+- [schema.cddl](schema.cddl) is a schema of the documents.
+- [invalid-documents.md](invalid-documents.md) lists documents that a program has to reject.
 
 ## Convert packets to JSON
 
@@ -40,13 +44,6 @@ assert_eq!(document.encode()?, b"\xcd\x05Alice");
 
 `encode` rejects a document that cannot give back the right octets, and names the place of the
 error.
-
-## What is missing
-
-These parts of the format are optional, and the crate does not write them yet:
-
-- `certificates`, with user IDs, subkeys and their status
-- `omitted`, for content that is left out. `encode` rejects documents that have it.
 
 ## License
 

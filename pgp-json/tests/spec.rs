@@ -2,8 +2,9 @@ use pgp_json::{Document, Error, Packet, Packets, names, to_text};
 use serde_json::{Value, json};
 
 const SPEC: &str = include_str!("../SPEC.md");
+const EXAMPLES: &str = include_str!("../examples.md");
 const INVALID: &str = include_str!("../invalid-documents.md");
-const EXAMPLES: usize = 7;
+const EXAMPLE_COUNT: usize = 7;
 const V4_PUBLIC_KEY: &str = include_str!("../../pgp-dump/tests/fixtures/v4-public-key.asc");
 
 struct Example {
@@ -12,8 +13,7 @@ struct Example {
 }
 
 fn setup_examples() -> Vec<Example> {
-    let (_, rest) = SPEC.split_once("## 12. Examples").unwrap();
-    let mut parts = rest.split("```");
+    let mut parts = EXAMPLES.split("```");
     let mut examples = Vec::new();
     let mut armored = "";
     while let (Some(_), Some(block)) = (parts.next(), parts.next()) {
@@ -79,7 +79,7 @@ fn without_context(packet: &Packet) -> Packet {
 #[test]
 fn examples_give_their_octets() {
     let examples = setup_examples();
-    assert_eq!(examples.len(), EXAMPLES);
+    assert_eq!(examples.len(), EXAMPLE_COUNT);
     for Example { documents, blocks } in examples {
         let octets = documents.iter().map(Document::encode);
         assert_eq!(octets.collect::<Result<Vec<_>, _>>(), Ok(blocks));
@@ -103,17 +103,16 @@ fn octets_give_the_examples() {
 
 #[test]
 fn text_has_the_layout_of_the_examples() {
-    let (_, examples) = SPEC.split_once("## 12. Examples").unwrap();
-    let blocks = examples.split("```json\n").skip(1);
+    let blocks = [SPEC, EXAMPLES].map(|text| text.split("```json\n").skip(1));
     let mut count = 0;
-    for block in blocks {
+    for block in blocks.into_iter().flatten() {
         let (expected, _) = block.split_once("```").unwrap();
         let values = serde_json::Deserializer::from_str(expected).into_iter::<Value>();
         let lines = values.map(|value| to_text(&value.unwrap()) + "\n");
         assert_eq!(lines.collect::<String>(), expected);
         count += 1;
     }
-    assert!(count >= EXAMPLES);
+    assert_eq!(count, EXAMPLE_COUNT + 1);
 }
 
 #[test]
@@ -146,7 +145,7 @@ fn invalid_documents_are_rejected() {
         }
         count += 1;
     }
-    assert_eq!(count, 59);
+    assert_eq!(count, 56);
     assert!(accepted.is_empty(), "{accepted:?}");
 }
 
@@ -160,7 +159,7 @@ fn duplicate_names_are_rejected() {
         r#"{ "formatVersion": 1, "packets": [{ "raw": "", "computed": { "offset": 0, "offset": 1 } }] }"#,
         r#"{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE" }, "armor": {} }"#,
         r#"{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE", "type": "SIGNATURE" } }"#,
-        r#"{ "formatVersion": 1, "packets": [], "certificates": [{ "userIds": [], "userIds": [] }] }"#,
+        r#"{ "formatVersion": 1, "packets": [], "example.org:notes": [{ "a": 1, "a": 2 }] }"#,
     ];
     for json in documents {
         let err = serde_json::from_str::<Document>(json).unwrap_err();
@@ -188,8 +187,7 @@ fn values_that_give_no_octets_are_ignored() {
     let mut document = setup_certificate();
     let octets = encode(&document).unwrap();
     document["armor"] = 1.into();
-    document["checkedAt"] = Value::Null;
-    document["certificates"] = "?".into();
+    document["other"] = Value::Null;
     document["example.org:score"] = 1.into();
     document["packets"][0]["computed"] = json!([1]);
     document["packets"][0]["type"]["name"] = "other".into();
@@ -213,7 +211,7 @@ fn documents_without_the_right_octets_are_rejected() {
     let cases = [
         ("/formatVersion", json!(2), "format version"),
         ("/formatVersion", json!(1.0), "expected u32"),
-        ("/packets", Value::Null, "`packets`"),
+        ("/packets", Value::Null, "expected a sequence"),
         (
             "/packets/0/created",
             json!("1969-12-31T23:59:59Z"),
@@ -313,7 +311,7 @@ fn unknown_members_are_rejected() {
         "/packets/2/hashedSubpackets/2/flags",
     ];
     for place in places {
-        for name in ["note", "body", "omitted", "raw"] {
+        for name in ["note", "body", "raw"] {
             let mut document = setup_certificate();
             document.pointer_mut(place).unwrap()[name] = "AA==".into();
             assert!(encode(&document).is_err(), "{place} can have `{name}`");
