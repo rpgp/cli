@@ -1,2 +1,5 @@
 # Signatures and offsets depend on the exact bytes.
 pgp-dump/tests/fixtures/* -text
+
+# The examples are compared with what the code prints.
+pgp-json/SPEC.md text eol=lf

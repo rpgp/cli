@@ -3,6 +3,7 @@ members = [
   "pgp-card",
   "pgp-dump",
   "pgp-dump-web",
+  "pgp-json",
   "pgp-packet",
   "pgp-split"
 ]
