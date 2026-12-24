@@ -62,7 +62,7 @@ These documents define the packets and their fields:
 | OCB Encrypted Data packet (20) | [LibrePGP] |
 | Subpackets 34, 37 and 38 | [LibrePGP] |
 | Algorithms 30 to 36 | [RFC 9980] |
-| Signatures of the algorithms 16 and 20 | This document (section 7.3). [RFC 2440] allows these signatures, but does not define their fields |
+| Signatures of the algorithms 16 and 20 | This document (section 7.3). [RFC 2440] allows signatures with the algorithm 20, but does not define their fields. The algorithm 16 is only for encryption |
 | Modification Detection Code packet (19) | Section 5.14 of [RFC 4880] |
 | S2K type 101 | [GNUPG] |
 | Keygrip | [KEYGRIP] |
@@ -117,7 +117,7 @@ These rules apply:
 
 `armor` describes the armor, but it does not keep all of it. The length of the lines, white space, and text outside of the armor are lost. This document does not define how to create armor from a document.
 
-The packets do not depend on the armor. A reader MUST ignore `armor`, and MUST NOT reject a document because of it.
+The packets do not depend on the armor. A reader MUST ignore `armor`, and MUST NOT reject a document because of it. The only exception is an object with two members of the same name (section 10.2).
 
 ### 2.2 Several documents
 
@@ -133,7 +133,8 @@ These rules apply to the documents of one block:
 - The octets of the block are those of all its documents together, in their order.
 - Only the last document has `armor`. In a file with armor, this member therefore marks the end of each block.
 - Only the last document can end with `raw` octets (section 4.3) or with a packet of indeterminate length (section 4.1).
-- A number in `packet` (section 8.1) counts the packets of its own document.
+- A writer MUST NOT divide a certificate between documents if it writes `certificates`. It then starts a new document only before a Public Key (6) or Secret Key (5) packet.
+- `certificates` describes the packets of its own document, and a number in `packet` (section 8.1) counts them.
 
 ### 2.3 Other members
 
@@ -221,6 +222,8 @@ A packet is an object with these members:
 | `computed` | Values that a reader ignores (section 4.4) | Optional |
 
 The octets of a packet are its header and its body. The body is everything after the header. In a packet with partial body lengths, it is the contents of all parts together.
+
+The members show what the octets say, but not that the packet is correct. A packet can have members and still break the rules of [RFC 9580]. Examples are partial body lengths on a packet type that does not allow them, a salt or a fingerprint of the wrong length, and Argon2 parameters outside of their range. A program that uses a packet has to check these rules itself.
 
 ### 4.1 Header
 
@@ -329,11 +332,12 @@ All three are optional. This is a Literal Data packet without its content:
 
 These rules apply:
 
-- Any object inside a packet can have `omitted`, and so can the packet itself. A `type` MUST NOT be left out.
-- `length` and `sha256` are only for members of the types base64, hex, text and MPI. They describe the octets that the string of the member stands for. For a text, these are its octets in UTF-8.
-- If the content can be `text` or `data`, its name in `omitted` is `data`.
-- The octets in `raw` can be left out as well. The entry then has only `omitted`, and optionally `computed`.
-- If a value is left out because it is private, the writer MUST NOT give its `length` or `sha256`. Anyone could check a guess with them.
+- **Objects.** These objects can have `omitted`: a packet, a subpacket, key material, `recipient`, `protection`, `s2k`, `kdf`, and the `signature` of an embedded signature. In all other objects, such as a code or a curve, no member can be left out. A writer leaves out the whole object there.
+- **Names.** Each name in `omitted` is that of a member that the object would otherwise have. This includes `body` and `raw`. If the content can be `text` or `data`, the name is `data`. The members `type`, `header`, `critical`, `lengthSize` and `computed` MUST NOT be left out.
+- **No duplicates.** An object MUST NOT have a member that is also in `omitted`. If `data` is in `omitted`, the object has neither `text` nor `data`.
+- **Length and hash.** `length` and `sha256` are only for members of the types base64, hex, text and MPI. They describe the octets that the string of the member stands for. For a text, these are its octets in UTF-8.
+- **Raw octets.** If `raw` is left out, the entry has only `omitted`, and optionally `computed`.
+- **Private values.** If a value is left out because it is private, the writer MUST NOT give its `length` or `sha256`. Anyone could check a guess with them.
 
 A reader MUST reject a document with `omitted` unless it can obtain the missing octets from another source. How it obtains them is outside the scope of this specification. The reader MUST then check the octets against `length` and `sha256`, if these are present, and MUST reject the document if they differ.
 
@@ -436,7 +440,7 @@ These packets have all members of a public key (section 5.5), and the following 
 
 These rules apply:
 
-- **Version 6.** A version 6 packet with encryption has a count of one octet after the usage octet, and a count of one octet before the S2K specifier. The second count is there for all the usages 253 to 255.
+- **Version 6.** A version 6 packet with encryption has a count of one octet after the usage octet, and a count of one octet before the S2K specifier. [RFC 9580] does not allow the usage 255 in this version, so a packet with it has a `body`.
 - **Version 5.** A version 5 packet has a count of one octet after the usage octet, also without encryption. It has a count of four octets before the secret key material, unless the S2K type is 101.
 - **Whole packet.** Three cases need a `body` for the whole packet. Before version 5, nothing in the packet says where a public key of an unknown algorithm ends. With an unknown cipher or AEAD algorithm, the size of the IV can be unknown (section 5.13). An S2K specifier of an unknown type has no known size.
 
@@ -484,7 +488,7 @@ These are the Symmetrically Encrypted and Integrity Protected Data packet (18), 
 | `iv` | base64 | type 20 | The initialization vector |
 | `data` | base64 | always | The encrypted data, including all authentication tags |
 
-The field of `chunkSize` is one octet c from 0 to 16, and the member is 2 to the power of c + 6. A packet with a larger octet has a `body`. A packet of type 20 with an unknown AEAD algorithm has a `body` as well, because the size of its IV is not known.
+The field of `chunkSize` is one octet c from 0 to 16, and the member is `2^(c + 6)`. A packet with a larger octet has a `body`. A packet of type 20 with an unknown AEAD algorithm has a `body` as well, because the size of its IV is not known.
 
 ### 5.12 String-to-key specifiers
 
@@ -504,8 +508,8 @@ An `s2k` object describes how a key is derived from a password. If a specifier d
 
 These rules apply:
 
-- **Octet count.** The field is one octet c, and `octetCount` is (16 + (c mod 16)) times 2 to the power of (c div 16) + 6. The values are from 1024 to 65011712, and each of them has exactly one octet. A reader MUST reject a number that no octet stands for.
-- **Memory.** The field is one octet m from 0 to 31, and `memoryKiB` is 2 to the power of m. A specifier with a larger octet does not fit.
+- **Octet count.** The field is one octet c, and `octetCount` is `(16 + (c mod 16)) * 2^((c div 16) + 6)`, where `div` is the division without a remainder. The values are from 1024 to 65011712, and each of them has exactly one octet. A reader MUST reject a number that no octet stands for.
+- **Memory.** The field is one octet m from 0 to 31, and `memoryKiB` is `2^m`. A specifier with a larger octet does not fit.
 - **Type 101.** This type is an extension of GnuPG for secret keys that are stored elsewhere ([GNUPG]). After the hash algorithm, it has the three octets `GNU` and the mode. In mode 2, a count of one octet and the serial number follow. A specifier with other octets does not fit.
 
 ### 5.13 Sizes of initialization vectors
@@ -528,8 +532,8 @@ A subpacket is an object with these members:
 
 | Member | Type | Present | Meaning |
 | --- | --- | --- | --- |
-| `type` | code | always | The subpacket type from 0 to 127, without the critical bit |
-| `critical` | boolean | if it is `true` | Whether the critical bit is set |
+| `type` | code | always | The subpacket type: 0 to 127 in a signature, and 0 to 255 in a user attribute |
+| `critical` | boolean | in a signature, if it is `true` | Whether the critical bit is set |
 | `lengthSize` | number | if it is not the default | How many octets the length takes: 1, 2 or 5 |
 | Members of the type, or `body` | | always | Sections 6.1, 6.2 and 4.2 |
 | `omitted` | object | if members are left out | Section 4.5 |
@@ -537,6 +541,7 @@ A subpacket is an object with these members:
 
 These rules apply:
 
+- **Type.** In a signature, the highest bit of the type octet is the critical bit, and the other seven bits are the type (section 5.2.3.7 of [RFC 9580]). In a user attribute, all eight bits are the type (section 5.12 of [RFC 9580]), and a subpacket has no `critical`.
 - **Length.** The length of a subpacket counts the type octet and everything after it. A `lengthSize` of 1 encodes the lengths 1 to 191, 2 encodes 192 to 16319, and 5 encodes all lengths up to 4294967295. The default is the smallest of them. This differs from packet headers, where two octets reach only up to 8383.
 - **Defaults.** A writer MUST leave out `lengthSize` if it is the default, and `critical` if it is `false`. A reader MUST accept them with these values.
 - **Area.** The subpackets MUST fill their area exactly. If they do not, or if a subpacket has the length 0, the object around the area has a `body`. This object is the packet, or the subpacket of an embedded signature.
@@ -694,7 +699,7 @@ All arrays are in the order of the packets.
 | `userAttributes` | array | optional | The user attributes (section 8.3) |
 | `subkeys` | array | optional | The subkeys (section 8.2) |
 
-A writer MAY leave out each array. A missing array does not mean that the certificate has no such packets, but an empty one does.
+A writer MAY leave out each array. A missing array says nothing about the certificate. An empty array says that the writer found no such packets, except for subkeys whose fingerprint it cannot compute (section 8).
 
 The objects of the sections 8.2 to 8.4 have the following members in common. All of them are optional. A writer SHOULD write `packet` as the first member of an object, and the others as the last:
 
@@ -702,7 +707,7 @@ The objects of the sections 8.2 to 8.4 have the following members in common. All
 | --- | --- | --- |
 | `packet` | number | The position of the packet in the `packets` of the same document, where the first one is 0. It is absent in a document without `packets` |
 | `status` | object | Whether the object is valid (section 8.5) |
-| `signatures` | array | The signatures that belong to a key, a user ID or a user attribute (section 8.4) |
+| `signatures` | array | Only for a key, a user ID or a user attribute: the signatures that belong to it (section 8.4) |
 
 ### 8.2 Keys
 
@@ -736,8 +741,6 @@ The objects of the sections 8.2 to 8.4 have the following members in common. All
 | `fingerprint` | hex | optional | The fingerprint of the key that made it, as the signature says |
 | `keyId` | hex | optional | The key ID of the key that made it, as the signature says |
 
-A signature has no `signatures` of its own.
-
 ### 8.5 Status
 
 A `status` says whether a key, a user ID, a user attribute or a signature is valid at the time in `checkedAt`. A document with a `status` MUST have `checkedAt`.
@@ -759,7 +762,7 @@ A `status` says whether a key, a user ID, a user attribute or a signature is val
 
 Format version 1 has no other states.
 
-If the primary key is not valid, its user IDs and subkeys are not valid either, and have the state of the primary key unless their own is worse. The order from bad to worse is `expired`, `revoked`, `invalid`.
+The state of the primary key also applies to its user IDs, user attributes and subkeys. Each of them has its own state or that of the primary key, whichever is worse. The order from best to worst is `valid`, `unknown`, `expired`, `revoked`, `invalid`. If the primary key is `unknown`, for example, a user ID that is valid itself is `unknown`, and an expired one is `expired`.
 
 A `revocation` has these members:
 
@@ -828,11 +831,12 @@ A reader MUST reject a document in any of these cases:
 - A required member is missing, or is in `omitted` and the reader cannot obtain it from another source.
 - An object has a member that this document does not define for it. This does not apply to the places in section 2.3.
 - An object has both a `body` and members of its own, or neither.
+- An `omitted` breaks the rules for objects and names in section 4.5.
 - A value has the wrong type or size, or cannot be encoded in its field. Examples are a time after `"2106-02-07T06:28:15Z"`, and an `octetCount` that no count octet stands for.
 - A length does not fit into its `lengthSize`, or a partial body length is not a power of two.
 - A packet with `raw` or with an indeterminate length is not the last entry.
 
-A reader MUST accept every other document, within the limits of its resources. In particular, it MUST NOT reject a document because a writer of this revision would have chosen another form, such as members where the document has a `body`.
+A reader MUST accept every other document, within the limits of its resources. The only exception is a whole number that has a fraction or an exponent, such as `1.0`, which a reader MAY reject (section 3). In particular, it MUST NOT reject a document because a writer of this revision would have chosen another form, such as members where the document has a `body`.
 
 A reader MUST ignore `armor`, `checkedAt`, `certificates` and `computed`, whatever they contain. The only exception is the rule about members with the same name, which applies to them as well. A reader MUST NOT depend on the order of members.
 
@@ -857,7 +861,7 @@ A consumer follows these rules:
 - **Lenient readers.** The rules of section 10.2 ensure that all readers give the same octets for a document. A reader that accepts more, such as base64 without padding, can give octets that a stricter program in front of it did not check.
 - **Time.** A status is only right for the time in `checkedAt`. A key can expire or be revoked later.
 - **Display.** Text comes from the packets, and anyone can put anything there. A program that shows it SHOULD escape control characters and characters that change the direction of text.
-- **Resources.** Small compressed data can decompress to very large data, and it can contain itself. A writer SHOULD limit how much it decompresses. Embedded signatures can be nested deeply, and the JSON is then nested as deeply. A program SHOULD limit the depth and the size of the documents that it parses. A document is about a third larger than its octets.
+- **Resources.** Small compressed data can decompress to very large data, and it can contain itself. A writer SHOULD limit how much it decompresses. Embedded signatures can be nested deeply, and the JSON is then nested as deeply. A program SHOULD limit the depth and the size of the documents that it parses. A document is much larger than its octets. Base64 alone adds a third, and names and structure add more. Certificates from a keyserver, for example, become almost three times as long.
 - **Content from elsewhere.** A hash in `omitted` only protects the content if the document itself is protected. An attacker who can change both can replace the content.
 
 ### 11.1 Privacy considerations
@@ -869,7 +873,7 @@ A consumer follows these rules:
 
 ## 12. Examples
 
-The examples show complete documents. Converting the JSON gives the octets in the armor.
+The examples show complete documents. In the sections 12.1 to 12.7, converting the JSON gives the octets in the armor. The document in section 12.8 has no `packets`, and the one in section 12.9 needs its content from another source.
 
 ### 12.1 Signed message
 
@@ -1740,9 +1744,11 @@ signature-subpacket =
   / { sub<39>, ciphersuites: [* { cipher: code, aead: code }] }
   / partial
 
+; All eight bits of the type octet are the type, so there is no critical bit.
+attribute<T> = (type: code-of<T>, ? lengthSize: 1 / 2 / 5, ? computed: computed)
 attribute-subpacket =
-    { sub<0..127>, body: base64 }
-  / { sub<1>, format: code, data: base64 }
+    { attribute<0..255>, body: base64 }
+  / { attribute<1>, format: code, data: base64 }
   / partial
 
 ; --- Key material (section 7) ---
@@ -1905,13 +1911,17 @@ The schema does not express these rules:
 - which characters a text can have, and which of `text` and `data` a writer has to choose (sections 3 and 3.1)
 - the end of the range of a time, and whether its date exists (section 3)
 - the limits of the numbers in an `oid` (section 3)
-- that a value fits its count, such as a file name of at most 255 octets (section 3)
+- that a value fits its count, such as a file name of at most 255 octets, and that an MPI has at most 65535 bits (section 3)
+- that only the armor of a cleartext signed message has a `text` or `data`, and always one of them (section 2.1)
 - that a writer uses lowercase hex digits, members where they are possible, and no defaults (sections 3, 4.1, 4.2 and 6)
 - that a length fits its `lengthSize`, that the entries of `partialBodyLengths` fit the body, and that the Legacy format has only the types 0 to 15 (sections 4.1 and 6)
-- which members an object with `omitted` needs, and `omitted` in a code, flags or curve object (section 4.5)
+- which members an object with `omitted` needs, which names `omitted` can have, and that there is no `length` or `sha256` for a private value (section 4.5)
+- that a version 6 secret key cannot have the usage 255 (section 5.6)
 - that an `octetCount` has a count octet (section 5.12)
 - that with an AEAD algorithm, only the IV of a version 5 secret key has the size for the cipher (section 5.13)
+- that embedded signatures have members for exactly 16 levels (section 6.1)
 - that a document with a `status` has `checkedAt`, and that a `packet` number points to a packet (section 8)
+- that a `revocation` is there exactly if the state is `revoked` (section 8.5)
 
 ## Appendix B. Invalid documents
 
@@ -1973,3 +1983,7 @@ A reader rejects each of these documents.
 | 52 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "userId": "Bob" }] }` | The packet has two members with the name `userId` |
 | 53 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13, "code": 2 }, "body": "" }] }` | The code has two members with the name `code` |
 | 54 | `{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE", "type": "SIGNATURE" } }` | Two members have the same name in a part that a reader ignores |
+| 55 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 17 }, "subpackets": [{ "type": { "code": 1 }, "critical": true, "body": "" }] }] }` | A subpacket of a user attribute has no `critical` |
+| 56 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 5 }, "version": 6, "created": "2019-01-22T11:56:25Z", "algorithm": { "code": 27 }, "publicKey": { "body": "" }, "protection": { "usage": { "code": 255 }, "cipher": { "code": 9 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAAAAAAAAAAAAAAAAAAAA==" }, "encryptedSecretKey": "" }] }` | Version 6 does not allow the usage 255 |
+| 57 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "omitted": { "userId": {} } }] }` | The member is in the object and in `omitted` |
+| 58 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13, "omitted": { "name": {} } }, "userId": "Alice" }] }` | A code cannot have `omitted` |

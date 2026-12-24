@@ -146,7 +146,7 @@ fn invalid_documents_are_rejected() {
         }
         count += 1;
     }
-    assert_eq!(count, 54);
+    assert_eq!(count, 58);
     assert!(accepted.is_empty(), "{accepted:?}");
 }
 

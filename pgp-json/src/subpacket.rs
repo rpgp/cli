@@ -13,34 +13,50 @@ use crate::{
 
 type Layout = fn(u8, &mut Transcoder<'_>) -> Result;
 
-/// The members of every subpacket.
-const COMMON: &[&str] = &["type", "critical", "lengthSize", "computed"];
+const SIGNATURE: Family = Family {
+    critical_bit: 0x80,
+    common: &["type", "critical", "lengthSize", "computed"],
+    table: names::subpacket,
+    layout: signature_members,
+};
+
+const ATTRIBUTE: Family = Family {
+    critical_bit: 0,
+    common: &["type", "lengthSize", "computed"],
+    table: names::attribute,
+    layout: attribute_members,
+};
 
 /// The longest subpacket whose length takes two octets.
 const MAX_TWO_OCTETS: usize = 16319;
 
+/// The subpackets of either signatures or user attributes.
+struct Family {
+    /// The mask of the critical bit in the type octet.
+    critical_bit: u8,
+    /// The members of every subpacket.
+    common: &'static [&'static str],
+    table: Table,
+    layout: Layout,
+}
+
 pub fn subpackets(packet: &mut Transcoder<'_>, name: &'static str) -> Result {
-    list(packet, name, names::subpacket, signature_members)
+    list(packet, name, &SIGNATURE)
 }
 
 pub fn attributes(packet: &mut Transcoder<'_>, name: &'static str) -> Result {
-    list(packet, name, names::attribute, attribute_members)
+    list(packet, name, &ATTRIBUTE)
 }
 
-fn list(packet: &mut Transcoder<'_>, name: &'static str, table: Table, layout: Layout) -> Result {
+fn list(packet: &mut Transcoder<'_>, name: &'static str, family: &Family) -> Result {
     packet.list(
         name,
-        |input, depth| decode(input, depth, table, layout),
-        |object| encode(object, layout),
+        |input, depth| decode(input, depth, family),
+        |object| encode(object, family),
     )
 }
 
-fn decode(
-    input: &mut &[u8],
-    depth: usize,
-    table: Table,
-    layout: Layout,
-) -> Result<Map<String, Value>> {
+fn decode(input: &mut &[u8], depth: usize, family: &Family) -> Result<Map<String, Value>> {
     let (len, size) = read_length(input)?;
     let (octets, rest) = input.split_at_checked(len).ok_or(Error::CutOff)?;
     let (type_octet, body) = octets
@@ -48,27 +64,29 @@ fn decode(
         .ok_or(Error::Unsupported("a subpacket is empty"))?;
     *input = rest;
 
-    let id = type_octet & 0x7f;
+    let id = type_octet & !family.critical_bit;
     let mut object = Map::new();
-    object.insert("type".into(), value::code_to_json(id, table));
-    if type_octet & 0x80 != 0 {
+    object.insert("type".into(), value::code_to_json(id, family.table));
+    if type_octet != &id {
         object.insert("critical".into(), true.into());
     }
     if size != default_size(len, MAX_TWO_OCTETS) {
         object.insert("lengthSize".into(), size.into());
     }
-    let (members, _) = transcoder::decode(body, depth, |subpacket| layout(id, subpacket));
+    let (members, _) = transcoder::decode(body, depth, |subpacket| (family.layout)(id, subpacket));
     object.extend(members);
     Ok(object)
 }
 
-fn encode(object: &Map<String, Value>, layout: Layout) -> Result<Vec<u8>> {
+fn encode(object: &Map<String, Value>, family: &Family) -> Result<Vec<u8>> {
     let id = object.get("type").ok_or(Error::Missing("type"))?;
-    let id = value::code_from_json(id).filter(|id| *id < 0x80);
+    let id = value::code_from_json(id).filter(|id| id & family.critical_bit == 0);
     let id = id.ok_or(Error::InvalidValue("type"))?;
     let critical = object.get("critical").map_or(Some(false), Value::as_bool);
     let critical = critical.ok_or(Error::InvalidValue("critical"))?;
-    let body = transcoder::encode(object, COMMON, |subpacket| layout(id, subpacket))?;
+    let body = transcoder::encode(object, family.common, |subpacket| {
+        (family.layout)(id, subpacket)
+    })?;
 
     let len = body.len() + 1;
     let size = length_size(object)?.unwrap_or_else(|| default_size(len, MAX_TWO_OCTETS));

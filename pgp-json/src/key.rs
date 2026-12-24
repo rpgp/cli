@@ -84,6 +84,9 @@ fn parameters(protection: &mut Transcoder<'_>, version: u8, usage: u8) -> Result
     let mut cipher = usage;
     let mut aead = None;
     let mut s2k = None;
+    if version == 6 && usage == 255 {
+        return Err(Error::Unsupported("version 6 has no usage 255"));
+    }
     if usage >= 253 {
         cipher = protection.code("cipher", names::cipher)?;
         if usage == 253 {

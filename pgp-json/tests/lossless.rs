@@ -84,6 +84,27 @@ fn texts_that_json_or_databases_do_not_accept_have_a_body() {
 }
 
 #[test]
+fn only_subpackets_of_signatures_have_a_critical_bit() {
+    let attribute = first_packet(&[0xd1, 3, 2, 0x81, 7]);
+    assert_eq!(attribute["subpackets"][0]["type"]["code"], 0x81);
+    assert_eq!(attribute["subpackets"][0].get("critical"), None);
+
+    let body = [&[4, 0, 27, 8, 0, 3, 2, 0x81, 7, 0, 0][..], &[0; 66]].concat();
+    let signature = first_packet(&[&[0xc2, body.len() as u8], &body[..]].concat());
+    assert_eq!(signature["hashedSubpackets"][0]["type"]["code"], 1);
+    assert_eq!(signature["hashedSubpackets"][0]["critical"], true);
+}
+
+#[test]
+fn version_6_keys_with_usage_255_have_a_body() {
+    let public = [&[6, 0, 0, 0, 0, 27, 0, 0, 0, 32][..], &[2; 32]].concat();
+    let parameters = [&[9, 0, 8][..], &[1; 16]].concat();
+    let body = [&public[..], &[255, 19], &parameters, &[3; 34]].concat();
+    let packet = first_packet(&[&[0xc5, body.len() as u8], &body[..]].concat());
+    assert_eq!(packet["body"], octets_to_json(&body));
+}
+
+#[test]
 fn version_5_keys_have_an_iv_of_the_block_size() {
     for (version, iv_len) in [(4, 15), (5, 16)] {
         let parameters = [&[9, 2, 0, 8][..], &vec![1; iv_len]].concat();
