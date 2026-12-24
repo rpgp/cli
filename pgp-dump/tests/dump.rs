@@ -579,6 +579,16 @@ fn packet_that_rpgp_rejects_is_still_dissected() {
 }
 
 #[test]
+fn version_6_key_with_usage_255_has_no_s2k_length() {
+    let public = [&[6, 0, 0, 0, 0, 27, 0, 0, 0, 32][..], &[2; 32]].concat();
+    let body = [&public[..], &[255, 19, 9, 0, 8], &[1; 16], &[3; 34]].concat();
+    let dump = setup_dump(&setup_packet(5, &body), None);
+    assert!(find(&dump, "S2K length").is_empty());
+    assert_eq!(find(&dump, "IV")[0].span.len(), 16);
+    assert_eq!(find(&dump, "Encrypted secret key")[0].span.len(), 34);
+}
+
+#[test]
 fn version_5_key_has_an_iv_of_the_block_size() {
     let body = [
         &[5, 0, 0, 0, 0, 27, 0, 0, 0, 32][..],

@@ -78,7 +78,7 @@ pub fn secret(
                 nonce_len = AeadAlgorithm::from(aead).nonce_size();
             }
         }
-        if version == 6 {
+        if version == 6 && protection != 255 {
             fields.number("S2K length", 1, |len| names::count(len as usize, "byte"))?;
         }
         s2k = Some(string_to_key(fields)?);
