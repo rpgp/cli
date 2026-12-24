@@ -7,6 +7,7 @@ mod header;
 mod key;
 mod material;
 pub mod names;
+mod object;
 mod packet;
 mod session_key;
 mod signature;

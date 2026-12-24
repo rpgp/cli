@@ -130,8 +130,28 @@ fn invalid_documents_are_rejected() {
         }
         count += 1;
     }
-    assert_eq!(count, 51);
+    assert_eq!(count, 54);
     assert!(accepted.is_empty(), "{accepted:?}");
+}
+
+#[test]
+fn duplicate_names_are_rejected() {
+    let documents = [
+        r#"{ "formatVersion": 1, "formatVersion": 1, "packets": [] }"#,
+        r#"{ "formatVersion": 1, "packets": [], "packets": [] }"#,
+        r#"{ "formatVersion": 1, "packets": [{ "raw": "AA==", "raw": "AQ==" }] }"#,
+        r#"{ "formatVersion": 1, "packets": [{ "type": { "code": 13, "code": 2 }, "body": "" }] }"#,
+        r#"{ "formatVersion": 1, "packets": [{ "raw": "", "computed": { "offset": 0, "offset": 1 } }] }"#,
+        r#"{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE" }, "armor": {} }"#,
+        r#"{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE", "type": "SIGNATURE" } }"#,
+        r#"{ "formatVersion": 1, "packets": [], "certificates": [{ "userIds": [], "userIds": [] }] }"#,
+    ];
+    for json in documents {
+        let err = serde_json::from_str::<Document>(json).unwrap_err();
+        assert!(err.to_string().contains("duplicate"), "{json}: {err}");
+    }
+    let packet = r#"{ "type": { "code": 13 }, "userId": "Alice", "userId": "Bob" }"#;
+    assert!(serde_json::from_str::<Packet>(packet).is_err());
 }
 
 #[test]

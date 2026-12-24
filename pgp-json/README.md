@@ -48,9 +48,6 @@ These parts of the format are optional, and the crate does not write them yet:
 - `omitted`, for content that is left out. `encode` rejects documents that have it.
 - Less detail, with a `body` for all packets, subpackets or key material
 
-The specification recommends that a reader rejects objects with duplicate names. The crate does not do
-this inside of packets, and uses the last value.
-
 ## License
 
 Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or

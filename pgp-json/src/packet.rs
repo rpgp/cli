@@ -7,7 +7,7 @@ use crate::{
     data,
     error::{Error, Result},
     header::Frame,
-    key, material, names, session_key, signature,
+    key, material, names, object, session_key, signature,
     transcoder::{self, Transcoder},
     value,
 };
@@ -18,7 +18,7 @@ const COMMON: &[&str] = &["type", "header", "computed"];
 /// The JSON object of a packet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct Packet(pub Map<String, Value>);
+pub struct Packet(#[serde(deserialize_with = "object::deserialize")] pub Map<String, Value>);
 
 impl Packet {
     fn decode(frame: &Frame<'_>) -> Self {

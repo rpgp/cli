@@ -289,7 +289,7 @@ An entry with `raw` MUST be the last entry of `packets`, and a reader MUST rejec
 
 ### 4.4 Computed values
 
-A packet or a subpacket can have `computed`, an object with values that are not needed to get the octets back. A reader MUST ignore it, whatever it contains. All members are optional:
+A packet or a subpacket can have `computed`, an object with values that are not needed to get the octets back. A reader MUST ignore it, whatever it contains (section 10.2). All members are optional:
 
 | Member | Type | Value |
 | --- | --- | --- |
@@ -837,6 +837,7 @@ A reader gives back exactly the octets that the `packets` of a document stand fo
 
 A reader MUST reject a document in any of these cases:
 
+- An object anywhere in the document has two members with the same name.
 - The format version is unknown.
 - The document has no `packets`.
 - A required member is missing, or is in `omitted` and the reader cannot get it from somewhere else.
@@ -848,7 +849,7 @@ A reader MUST reject a document in any of these cases:
 
 A reader MUST accept every other document, within the limits of its resources. In particular, it MUST NOT reject a document because a writer of this revision would have chosen another form, such as members where the document has a `body`.
 
-A reader MUST ignore `armor`, `checkedAt`, `certificates` and `computed`, whatever they contain. A reader MUST NOT depend on the order of members.
+A reader MUST ignore `armor`, `checkedAt`, `certificates` and `computed`, whatever they contain. The only exception is the rule about members with the same name, which applies to them as well. A reader MUST NOT depend on the order of members.
 
 A reader that rejects a document MUST report this. If it has already passed on the octets of earlier packets, its caller has to discard them.
 
@@ -867,7 +868,7 @@ A consumer follows these rules:
 - **Trust.** Anyone can write a document with wrong values. A name can contradict its code, and `computed` and `certificates` can contradict the packets. A program MUST NOT base decisions on them unless it trusts the writer. Otherwise it has to compute fingerprints and verify signatures itself. No signature covers the armor headers.
 - **Signatures.** A signature covers octets, and never the JSON. A program that verifies a signature has to convert the packets to octets first. The octets in `octets` are not protected either, and a program that uses them has to check that they are those of the packet.
 - **Several forms.** Different documents can stand for the same octets. They can differ in names, in white space, in the order of members, in the case of hex digits, and in the level of detail. A program that compares or hashes OpenPGP data MUST convert the documents to octets first.
-- **Duplicate names.** JSON parsers differ in which value they keep if an object has the same name twice. Two programs could then read different packets from the same document. Such a document is not valid (section 2), and a reader SHOULD reject it.
+- **Duplicate names.** JSON parsers differ in which value they keep if an object has the same name twice. Two programs could then read different packets from the same document. A reader therefore MUST reject such a document (section 10.2). Many JSON parsers do not report duplicate names, so a reader has to check this itself while it parses.
 - **Lenient readers.** The rules of section 10.2 ensure that all readers give the same octets for a document. A reader that accepts more, such as base64 without padding, can give octets that a stricter program in front of it did not check.
 - **Time.** A status is only right for the time in `checkedAt`. A key can expire or be revoked later.
 - **Display.** Text comes from the packets, and anyone can put anything there. A program that shows it SHOULD escape control characters and characters that change the direction of text.
@@ -1914,6 +1915,7 @@ revocation = { time: utc-time, hard: bool, ? reason: code, ? text: text, * priva
 
 The schema does not express these rules:
 
+- that no object has two members with the same name (section 2)
 - which characters a text can have, and which of `text` and `data` a writer has to choose (sections 3 and 3.1)
 - the end of the range of a time, and whether its date exists (section 3)
 - the limits of the numbers in an `oid` (section 3)
@@ -1982,3 +1984,6 @@ A reader rejects each of these documents. The first column is only a number for 
 | 49 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 4, "cipher": { "code": 9 }, "s2k": { "type": { "code": 3 }, "hash": { "code": 8 }, "salt": "AAAAAAAAAAA=", "octetCount": 65537 }, "encryptedSessionKey": "" }] }` | No count octet stands for 65537 |
 | 50 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 6, "cipher": { "code": 9 }, "aead": { "code": 2 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAA", "encryptedSessionKey": "", "tag": "AAAAAAAAAAAAAAAAAAAAAA==" }] }` | The IV of the AEAD mode 2 needs 15 octets |
 | 51 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 6, "cipher": { "code": 9 }, "aead": { "code": 9 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAAAAAAAAAAAAAAAAAA", "encryptedSessionKey": "", "tag": "AAAAAAAAAAAAAAAAAAAAAA==" }] }` | The size of the IV is not known for the AEAD mode 9 |
+| 52 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "userId": "Bob" }] }` | The packet has two members with the name `userId` |
+| 53 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13, "code": 2 }, "body": "" }] }` | The code has two members with the name `code` |
+| 54 | `{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE", "type": "SIGNATURE" } }` | Two members have the same name in a part that a reader ignores |

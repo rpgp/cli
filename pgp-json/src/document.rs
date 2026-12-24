@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     error::{Error, Result},
+    object,
     packet::Packet,
 };
 
@@ -18,7 +19,7 @@ pub struct Document {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     packets: Option<Vec<Packet>>,
     /// All other members, such as `armor`. They do not change the octets.
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "object::deserialize")]
     pub others: Map<String, Value>,
 }
 
