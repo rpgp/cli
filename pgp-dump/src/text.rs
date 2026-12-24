@@ -29,6 +29,8 @@ pub struct TextOptions<'a> {
     pub full: bool,
     /// Show the parts of multiprecision integers (MPIs), and all of their digits.
     pub mpis: bool,
+    /// Show where packets start.
+    pub offsets: bool,
     pub color: bool,
     pub width: usize,
     pub secrets: &'a Secrets,
@@ -160,10 +162,15 @@ impl<W: Write> Printer<'_, W> {
         let mut lines = wrap(&value, width);
         let last_len = lines.last().map_or(0, |line| line.chars().count());
         lines = lines.iter().map(|line| self.paint(style, line)).collect();
-        if !node.aside.is_empty() {
-            let aside = self.paint(dim_style(), &node.aside);
+        let aside = match node.aside.split_once(", ") {
+            Some((_offset, rest)) if node.kind == Kind::Packet && !self.options.offsets => rest,
+            _ => &node.aside,
+        };
+        if !aside.is_empty() {
+            let len = aside.len();
+            let aside = self.paint(dim_style(), aside);
             match lines.last_mut() {
-                Some(line) if last_len + 2 + node.aside.len() <= width => {
+                Some(line) if last_len + 2 + len <= width => {
                     *line = format!("{line}  {aside}");
                 }
                 _ => lines.push(aside),

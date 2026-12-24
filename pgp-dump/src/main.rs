@@ -9,7 +9,7 @@ use std::{
 };
 
 use anstream::{AutoStream, ColorChoice};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use clap::Parser;
 use pgp_dump::{Secrets, SessionKey, TextOptions, split_blocks, write_block};
 
@@ -37,6 +37,10 @@ struct Args {
     /// Show the parts of multiprecision integers (MPIs), and all of their digits
     #[arg(short, long)]
     mpis: bool,
+
+    /// Show where packets start
+    #[arg(long)]
+    offsets: bool,
 
     /// Browse the packets in the terminal, where `?` lists the keys
     #[arg(short, long, conflicts_with = "full")]
@@ -66,7 +70,11 @@ fn main() -> ExitCode {
 fn run(args: Args) -> Result<()> {
     let input = read_input(&args)?;
     let blocks = split_blocks(&input);
-    ensure!(!blocks.is_empty(), "the input is empty");
+    if blocks.is_empty() {
+        // Git gives up on a whole diff if this fails for a single file.
+        eprintln!("pgp-dump: the input is empty");
+        return Ok(());
+    }
 
     let password = args
         .password
@@ -94,6 +102,7 @@ fn run(args: Args) -> Result<()> {
         hex: args.hex,
         full: args.full,
         mpis: args.mpis,
+        offsets: args.offsets,
         color: AutoStream::choice(&stdout) != ColorChoice::Never,
         width,
         secrets: &secrets,
