@@ -16,7 +16,7 @@ The format has four goals:
 
 - **Lossless.** Every sequence of octets has a JSON form, and converting it back gives the same octets. This includes damaged packets and packets of unknown types.
 - **Readable.** Values have their meaning, such as `"2019-01-22T11:56:25Z"`, and codes have names.
-- **Predictable.** The same octets give the same packets in JSON, whichever program writes them. Only names, computed values and the level of detail can differ.
+- **Predictable.** The same octets give the same packets in JSON, whichever program writes them. Only names, computed values and omitted members can differ.
 - **Composable.** An object has the same form wherever it appears, also inside other formats.
 
 The format is a representation of octets. It does not define how to verify a signature, how to decrypt data, or which packets form a correct message. A program needs no cryptography to convert in either direction.
@@ -264,7 +264,7 @@ Three kinds of objects have either their own members or a `body` with the type b
 | A subpacket (section 6) | Everything after the subpacket type |
 | Key material (section 7) | All octets of the material |
 
-A writer MUST use the members if they give back the same octets, and `body` if they do not. The members do not give back the same octets in these cases:
+A writer MUST use the members if they give back the same octets, and `body` if they do not. The only exception is an embedded signature that is nested more than 16 levels deep (section 6.1). The members do not give back the same octets in these cases:
 
 - The packet type, the subpacket type, the version or the algorithm has no members in this document.
 - A field is cut off, or octets follow the last field.
@@ -273,13 +273,11 @@ A writer MUST use the members if they give back the same octets, and `body` if t
 - A field is not in its shortest or usual form. Examples are an MPI whose bit count is not exact, and an object identifier with needless octets.
 - A field with a fixed value has another value, such as the reserved octets of an image header.
 
-A writer MAY also use `body` to give less detail (section 4.6).
-
 A writer MUST use `body` for the smallest object that needs it. A signature with a damaged MPI, for example, has a `body` in its key material, and its other members stay readable. All other objects, such as `protection`, `s2k` and `kdf`, have no `body`. If one of them cannot represent its octets, the closest object of the three kinds around it has the `body`.
 
 An object MUST NOT have both a `body` and members of its own. The members `type`, `header`, `critical`, `lengthSize` and `computed` can be next to a `body`.
 
-A reader MUST accept a `body` in each of these objects, also where members are possible.
+A reader MUST accept a `body` in each of these objects, also where members are possible. A writer that follows an older revision of this document uses `body` where a later revision has members (section 2.4).
 
 ### 4.3 Raw octets
 
@@ -338,16 +336,6 @@ These rules apply:
 - If a value is left out because it is private, the writer MUST NOT give its `length` or `sha256`. Anyone could check a guess with them.
 
 A document with `omitted` does not give back all octets. A reader MUST reject it, unless it gets the missing octets from somewhere else. This document does not define how. The reader MUST then check the octets against `length` and `sha256`, if these are present, and MUST reject the document if they differ.
-
-### 4.6 Level of detail
-
-By default, a writer uses `body` only where it has to. It MAY give less detail, and use `body` for all objects of one or more of these kinds:
-
-- packets, to show only which packets there are
-- subpackets
-- key material, to leave out the cryptographic details
-
-Such a document is still lossless, and a reader treats it like any other.
 
 ## 5. Packet types
 
@@ -593,7 +581,7 @@ These rules apply:
 - **Arrays of codes.** An array of codes has one entry for each octet, in the order of the octets.
 - **Revocation Key.** The class octet is 0xC0 if `sensitive` is `true`, and 0x80 if it is `false`. A subpacket with another class has a `body`.
 - **Notation Data.** The name and the value have at most 65535 octets each.
-- **Embedded Signature.** The object in `signature` has no `type`, no `header`, no `body` and no `computed`. If its octets are not a signature that section 5.2 can represent, the subpacket has a `body`.
+- **Embedded Signature.** The object in `signature` has no `type`, no `header`, no `body` and no `computed`. If its octets are not a signature that section 5.2 can represent, the subpacket has a `body`. An embedded signature can contain other embedded signatures. The one in a Signature packet is level 1, and every subpacket for a level above 16 has a `body`.
 
 ### 6.2 User attribute subpackets
 
@@ -828,7 +816,6 @@ A program can read and write a document one packet at a time, because no packet 
 - A writer MUST only write `packets` that give back the octets they were made from, except for members in `omitted`. The simplest way to ensure this is to convert each object back, and to use a `body` if the result differs.
 - A writer MUST choose between members and `body` as section 4.2 says, between `text` and `data` as section 3.1 says, and MUST leave out the defaults of the sections 4.1 and 6. Two writers then give the same packets for the same octets.
 - A writer SHOULD write members in the order of the tables in this document. This makes documents easy to compare.
-- A writer MAY limit how deeply it parses embedded signatures. It uses a `body` for the subpacket at which it stops. It SHOULD parse at least 16 levels.
 - A writer SHOULD limit how deeply and how much it decompresses for `computed`.
 
 ### 10.2 Readers
@@ -867,7 +854,7 @@ A consumer follows these rules:
 - **Secrets.** The JSON form of a secret key contains the same secrets as the key. `computed` can also contain decrypted data and decrypted secret keys. Such a document needs the same protection as the original.
 - **Trust.** Anyone can write a document with wrong values. A name can contradict its code, and `computed` and `certificates` can contradict the packets. A program MUST NOT base decisions on them unless it trusts the writer. Otherwise it has to compute fingerprints and verify signatures itself. No signature covers the armor headers.
 - **Signatures.** A signature covers octets, and never the JSON. A program that verifies a signature has to convert the packets to octets first. The octets in `octets` are not protected either, and a program that uses them has to check that they are those of the packet.
-- **Several forms.** Different documents can stand for the same octets. They can differ in names, in white space, in the order of members, in the case of hex digits, and in the level of detail. A program that compares or hashes OpenPGP data MUST convert the documents to octets first.
+- **Several forms.** Different documents can stand for the same octets. They can differ in names, in white space, in the order of members, in the case of hex digits, and in the use of `body`. A program that compares or hashes OpenPGP data MUST convert the documents to octets first.
 - **Duplicate names.** JSON parsers differ in which value they keep if an object has the same name twice. Two programs could then read different packets from the same document. A reader therefore MUST reject such a document (section 10.2). Many JSON parsers do not report duplicate names, so a reader has to check this itself while it parses.
 - **Lenient readers.** The rules of section 10.2 ensure that all readers give the same octets for a document. A reader that accepts more, such as base64 without padding, can give octets that a stricter program in front of it did not check.
 - **Time.** A status is only right for the time in `checkedAt`. A key can expire or be revoked later.
@@ -1422,7 +1409,7 @@ This describes a certificate without its packets. The key expired in 2021.
 
 ### 12.9 Message without its content
 
-This is the message from section 12.1, without its content and with less detail. The key material of the signature has a `body`.
+This is the message from section 12.1, without its content.
 
 ```json
 {
@@ -1469,7 +1456,8 @@ This is the message from section 12.1, without its content and with less detail.
       ],
       "digestPrefix": "PSs=",
       "signature": {
-        "body": "AP4vogn4MCPbJ8pTyS7P+Am+vJ6FPE/iRgyOOcsZly/dZgEA0MZECt7dTA4lDDEoBcr+wFb+X/V5qPidgJj+l6937Qo="
+        "r": "L6IJ+DAj2yfKU8kuz/gJvryehTxP4kYMjjnLGZcv3WY=",
+        "s": "0MZECt7dTA4lDDEoBcr+wFb+X/V5qPidgJj+l6937Qo="
       }
     }
   ]

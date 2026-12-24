@@ -46,7 +46,6 @@ These parts of the format are optional, and the crate does not write them yet:
 
 - `certificates`, with user IDs, subkeys and their status
 - `omitted`, for content that is left out. `encode` rejects documents that have it.
-- Less detail, with a `body` for all packets, subpackets or key material
 
 ## License
 

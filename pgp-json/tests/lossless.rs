@@ -135,7 +135,7 @@ fn unusual_lengths_of_subpackets_are_kept() {
 }
 
 #[test]
-fn deeply_nested_signatures_have_a_body() {
+fn signatures_below_16_levels_have_a_body() {
     let mut signature = [&[4, 0, 27, 8, 0, 0, 0, 0, 0, 0][..], &[0; 64]].concat();
     for _ in 0..40 {
         let subpacket_len = signature.len() + 1;
@@ -164,6 +164,6 @@ fn deeply_nested_signatures_have_a_body() {
         subpacket = &signature["hashedSubpackets"][0];
         depth += 1;
     }
-    assert!((1..40).contains(&depth), "{depth}");
+    assert_eq!(depth, 16);
     assert!(subpacket["body"].is_string());
 }
