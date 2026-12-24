@@ -50,7 +50,7 @@ pub fn ocb_encrypted(packet: &mut Transcoder<'_>) -> Result {
     packet.octets("data", Len::Rest)
 }
 
-/// Returns the AEAD mode.
+/// Returns the AEAD algorithm.
 fn chunked_cipher(packet: &mut Transcoder<'_>) -> Result<u8> {
     packet.code("cipher", names::cipher)?;
     let aead = packet.code("aead", names::aead)?;
@@ -63,6 +63,6 @@ pub fn nonce_len(aead: u8) -> Result<Len> {
         1 => Ok(Len::Octets(16)),
         2 => Ok(Len::Octets(15)),
         3 => Ok(Len::Octets(12)),
-        _ => Err(Error::Unsupported("the AEAD mode is unknown")),
+        _ => Err(Error::Unsupported("the AEAD algorithm is unknown")),
     }
 }

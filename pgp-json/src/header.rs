@@ -57,16 +57,16 @@ impl<'a> Frame<'a> {
 
     fn decode_openpgp(tag: u8, rest: &mut &'a [u8]) -> Result<Self> {
         let mut body = Cow::Borrowed(&[][..]);
-        let mut chunks = Vec::new();
+        let mut partial_lengths = Vec::new();
         while let Some(exponent @ 224..=254) = rest.first() {
             let len = 1 << (exponent & 31);
             take(rest, 1)?;
             body.to_mut().extend(take(rest, len)?);
-            chunks.push(Value::from(len));
+            partial_lengths.push(Value::from(len));
         }
         let (len, size) = read_length(rest)?;
         let last = take(rest, len)?;
-        if chunks.is_empty() {
+        if partial_lengths.is_empty() {
             body = last.into();
         } else {
             body.to_mut().extend(last);
@@ -76,8 +76,8 @@ impl<'a> Frame<'a> {
         if size != default_size(len, MAX_TWO_OCTETS) {
             header.insert("lengthSize".into(), size.into());
         }
-        if !chunks.is_empty() {
-            header.insert("chunks".into(), chunks.into());
+        if !partial_lengths.is_empty() {
+            header.insert("partialBodyLengths".into(), partial_lengths.into());
         }
         Ok(Self {
             id: tag & 63,
@@ -89,9 +89,12 @@ impl<'a> Frame<'a> {
     /// Returns the octets of the packet. Only the last packet can have an indeterminate length.
     pub fn encode(&self, is_last: bool) -> Result<Vec<u8>> {
         let mut names = self.header.keys();
-        if let Some(name) =
-            names.find(|name| !matches!(name.as_str(), "format" | "lengthSize" | "chunks"))
-        {
+        if let Some(name) = names.find(|name| {
+            !matches!(
+                name.as_str(),
+                "format" | "lengthSize" | "partialBodyLengths"
+            )
+        }) {
             return Err(Error::UnknownMember(name.clone()));
         }
         let size = length_size(&self.header)?;
@@ -106,8 +109,8 @@ impl<'a> Frame<'a> {
         if self.id > 15 {
             return Err(Error::InvalidValue("type"));
         }
-        if self.header.contains_key("chunks") {
-            return Err(Error::InvalidValue("chunks"));
+        if self.header.contains_key("partialBodyLengths") {
+            return Err(Error::InvalidValue("partialBodyLengths"));
         }
         let len = self.body.len();
         let size = size.unwrap_or_else(|| default_legacy_size(len));
@@ -130,17 +133,21 @@ impl<'a> Frame<'a> {
         }
         let mut octets = vec![0xc0 | self.id];
         let mut rest = &self.body[..];
-        let chunks = match self.header.get("chunks") {
-            Some(chunks) => chunks.as_array().ok_or(Error::InvalidValue("chunks"))?,
+        let partial_lengths = match self.header.get("partialBodyLengths") {
+            Some(partial_lengths) => partial_lengths
+                .as_array()
+                .ok_or(Error::InvalidValue("partialBodyLengths"))?,
             None => &Vec::new(),
         };
-        for chunk in chunks {
-            let len = chunk.as_u64().filter(|len| len.is_power_of_two());
+        for length in partial_lengths {
+            let len = length.as_u64().filter(|len| len.is_power_of_two());
             let exponent = len.map(u64::ilog2).filter(|exponent| *exponent < 31);
-            let exponent = exponent.ok_or(Error::InvalidValue("chunks"))?;
+            let exponent = exponent.ok_or(Error::InvalidValue("partialBodyLengths"))?;
             octets.push(224 | exponent as u8);
-            octets
-                .extend(take(&mut rest, 1 << exponent).map_err(|_| Error::InvalidValue("chunks"))?);
+            octets.extend(
+                take(&mut rest, 1 << exponent)
+                    .map_err(|_| Error::InvalidValue("partialBodyLengths"))?,
+            );
         }
         let size = size.unwrap_or_else(|| default_size(rest.len(), MAX_TWO_OCTETS));
         let length = length_octets(rest.len(), size, MAX_TWO_OCTETS);

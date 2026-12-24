@@ -431,7 +431,7 @@ mod tests {
                 "digestPrefix",
             ),
             (
-                "\"Key flags\"",
+                "\"Key Flags\"",
                 "5.2.3.29",
                 "6.1 Signature subpackets",
                 "27",

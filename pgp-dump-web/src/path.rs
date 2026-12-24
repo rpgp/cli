@@ -1,6 +1,6 @@
 //! The parts of the data that a row or a line is in.
 
-use pgp_dump::{Kind, Node, Outline, Value};
+use pgp_dump::{Kind, Node, Outline, Value, subpacket_label};
 use pgp_json::names;
 use serde_json::{Map, Value as Json};
 
@@ -98,7 +98,7 @@ pub fn tree_path(outline: &Outline<'_>, row: usize) -> Vec<Step> {
             _ if node.kind == Kind::Packet => Step::Packet(packet),
             _ if node.kind == Kind::MpiPart => Step::MpiPart(node.label.into()),
             "Hashed subpackets" | "Unhashed subpackets" => {
-                Step::Subpacket(find_id(names::subpacket, node.label))
+                Step::Subpacket(find_id(subpacket_label, node.label))
             }
             _ if is_secret(node, packet) => Step::SecretMaterial,
             _ if is_material(node) => Step::PublicMaterial,

@@ -191,7 +191,7 @@ These rules apply to them:
 - **Codes.** `code` is a number from 0 to 255, unless a table gives a smaller range. Its meaning comes from the registry of the field ([IANA]).
 - **Flags.** `octets` has all octets of the field, including zero octets at its end. Bit 0 is the least significant bit of the first octet, and bit 8 is the least significant bit of the second octet.
 - **Curves.** `oid` is the object identifier of the curve in dotted decimal form, such as `1.3.132.0.34`. It has at least two numbers. A number has no leading zero and is below 18446744073709551616. The first number is 0, 1 or 2, and the second number is below 40 unless the first is 2. The field has the octets of the identifier in their shortest form ([X.690]), after one octet with their count (section 9.2 of [RFC 9580]). Any other field has no curve (section 4.2).
-- **Names.** `name` and `names` are for people. A reader MUST ignore them, and a consumer MUST NOT use them in the place of a code. This document does not define them, so programs can use different ones. The examples have the names that `pgp-dump` uses. A writer SHOULD leave out the name of a code that it does not know. `names` has one entry for each bit that is set, in the order of the bits. A flag without a name is `bit` and its position, such as `bit 12`.
+- **Names.** `name` and `names` are for people. A reader MUST ignore them, and a consumer MUST NOT use them in the place of a code. This document does not define them, so programs can use different ones. The examples have the names that `pgp-json` uses, which are those of the registries or short forms of them. A writer SHOULD leave out the name of a code that it does not know. `names` has one entry for each bit that is set, in the order of the bits. A flag without a name is `bit` and its position, such as `bit 12`.
 
 No member is ever `null`.
 
@@ -244,12 +244,12 @@ If a header differs from the default, `header` is an object with these members:
 | --- | --- | --- |
 | `format` | The string `"legacy"` | If the header has the Legacy format |
 | `lengthSize` | A number from the table above | If it is not the default for the length |
-| `chunks` | An array with the lengths of all parts except the last | If the packet has partial body lengths |
+| `partialBodyLengths` | An array with the lengths of all parts except the last | If the packet has partial body lengths |
 
 These rules apply:
 
 - **Indeterminate length.** A `lengthSize` of 0 is an indeterminate length. Such a packet extends to the end of the block, so it MUST be the last entry of `packets`.
-- **Partial body lengths.** Each entry of `chunks` is a power of two from 1 to 1073741824. The entries are in the order of the parts, and together they MUST NOT be longer than the body. The last part holds what the others leave, and `lengthSize` is the size of its length. Only the OpenPGP format has `chunks`.
+- **Partial body lengths.** Each entry of `partialBodyLengths` is a power of two from 1 to 1073741824. The entries are in the order of the parts, and together they MUST NOT be longer than the body. The last part holds what the others leave, and `lengthSize` is the size of its length. Only the OpenPGP format has `partialBodyLengths`.
 - **Defaults.** A writer MUST leave out `lengthSize` if it is the default, and MUST leave out `header` if it would be empty.
 
 A reader MUST reject a header that it cannot encode. Examples are a `lengthSize` that cannot encode the length, and the Legacy format with a packet type above 15.
@@ -384,7 +384,7 @@ The octets of each subpacket array MUST fit the count of its area. This is 65535
 | --- | --- | --- | --- |
 | `version` | number | all | 4, 5 or 6 |
 | `cipher` | code | all | The symmetric cipher |
-| `aead` | code | 5, 6 | The AEAD mode |
+| `aead` | code | 5, 6 | The AEAD algorithm |
 | `s2k` | object | all | How the key is derived from the password (section 5.12) |
 | `iv` | base64 | 5, 6 | The initialization vector |
 | `encryptedSessionKey` | base64 | all | The session key. It is `""` in a version 4 packet without one |
@@ -430,7 +430,7 @@ These packets have all members of a public key (section 5.5), and the following 
 | --- | --- | --- | --- |
 | `usage` | code | always | The S2K usage octet. 0 means that the secret key is not encrypted |
 | `cipher` | code | usage 253 to 255 | The symmetric cipher. For the usages 1 to 252, the usage octet is the cipher |
-| `aead` | code | usage 253 | The AEAD mode |
+| `aead` | code | usage 253 | The AEAD algorithm |
 | `s2k` | object | usage 253 to 255 | How the key is derived from the password (section 5.12) |
 | `iv` | base64 | with encryption, except S2K type 101 | The initialization vector |
 
@@ -438,7 +438,7 @@ These rules apply:
 
 - **Version 6.** A version 6 packet with encryption has a count of one octet after the usage octet, and a count of one octet before the S2K specifier. The second count is there for all the usages 253 to 255.
 - **Version 5.** A version 5 packet has a count of one octet after the usage octet, also without encryption. It has a count of four octets before the secret key material, unless the S2K type is 101.
-- **Whole packet.** Three cases need a `body` for the whole packet. Before version 5, nothing in the packet says where a public key of an unknown algorithm ends. With an unknown cipher or AEAD mode, the size of the IV can be unknown (section 5.13). An S2K specifier of an unknown type has no known size.
+- **Whole packet.** Three cases need a `body` for the whole packet. Before version 5, nothing in the packet says where a public key of an unknown algorithm ends. With an unknown cipher or AEAD algorithm, the size of the IV can be unknown (section 5.13). An S2K specifier of an unknown type has no known size.
 
 ### 5.7 Compressed Data (8)
 
@@ -478,13 +478,13 @@ These are the Symmetrically Encrypted and Integrity Protected Data packet (18), 
 | --- | --- | --- | --- |
 | `version` | number | always | 1 or 2 for type 18, and 1 for type 20 |
 | `cipher` | code | type 18 version 2, type 20 | The symmetric cipher |
-| `aead` | code | type 18 version 2, type 20 | The AEAD mode |
+| `aead` | code | type 18 version 2, type 20 | The AEAD algorithm |
 | `chunkSize` | number | type 18 version 2, type 20 | The size of a chunk in octets: a power of two from 64 to 4194304 |
 | `salt` | base64 | type 18 version 2 | The salt, 32 octets |
 | `iv` | base64 | type 20 | The initialization vector |
 | `data` | base64 | always | The encrypted data, including all authentication tags |
 
-The field of `chunkSize` is one octet c from 0 to 16, and the member is 2 to the power of c + 6. A packet with a larger octet has a `body`. A packet of type 20 with an unknown AEAD mode has a `body` as well, because the size of its IV is not known.
+The field of `chunkSize` is one octet c from 0 to 16, and the member is 2 to the power of c + 6. A packet with a larger octet has a `body`. A packet of type 20 with an unknown AEAD algorithm has a `body` as well, because the size of its IV is not known.
 
 ### 5.12 String-to-key specifiers
 
@@ -510,13 +510,13 @@ These rules apply:
 
 ### 5.13 Sizes of initialization vectors
 
-The size of an `iv` depends on the AEAD mode if the object has an `aead`, and on the cipher in all other cases. The one exception is a secret key of version 5, where it always depends on the cipher ([LibrePGP]):
+The size of an `iv` depends on the AEAD algorithm if the object has an `aead`, and on the cipher in all other cases. The one exception is a secret key of version 5, where it always depends on the cipher ([LibrePGP]):
 
 | Algorithm | Codes | Size of `iv` |
 | --- | --- | --- |
-| AEAD mode EAX | 1 | 16 |
-| AEAD mode OCB | 2 | 15 |
-| AEAD mode GCM | 3 | 12 |
+| AEAD algorithm EAX | 1 | 16 |
+| AEAD algorithm OCB | 2 | 15 |
+| AEAD algorithm GCM | 3 | 12 |
 | Ciphers with a block of 8 octets | 1 to 4 | 8 |
 | Ciphers with a block of 16 octets | 7 to 13 | 16 |
 
@@ -831,7 +831,7 @@ A reader MUST reject a document in any of these cases:
 - An object has a member that this document does not define for it. This does not apply to the places in section 2.3.
 - An object has both a `body` and members of its own, or neither.
 - A value has the wrong type or size, or cannot be encoded in its field. Examples are a time after `"2106-02-07T06:28:15Z"`, and an `octetCount` that no count octet stands for.
-- A length does not fit into its `lengthSize`, or a chunk is not a power of two.
+- A length does not fit into its `lengthSize`, or a partial body length is not a power of two.
 - A packet with `raw` or with an indeterminate length is not the last entry.
 
 A reader MUST accept every other document, within the limits of its resources. In particular, it MUST NOT reject a document because a writer of this revision would have chosen another form, such as members where the document has a `body`.
@@ -917,14 +917,14 @@ Y2gqAg0KPSsA/i+iCfgwI9snylPJLs/4Cb68noU8T+JGDI45yxmXL91mAQDQxkQK
       "algorithm": { "code": 22, "name": "EdDSALegacy" },
       "hash": { "code": 8, "name": "SHA2-256" },
       "hashedSubpackets": [
-        { "type": { "code": 2, "name": "Created" }, "time": "2016-06-22T16:38:19Z" },
+        { "type": { "code": 2, "name": "Signature Creation Time" }, "time": "2016-06-22T16:38:19Z" },
         {
-          "type": { "code": 28, "name": "Signer's user ID" },
+          "type": { "code": 28, "name": "Signer's User ID" },
           "text": "patrice.lumumba@example.net"
         }
       ],
       "unhashedSubpackets": [
-        { "type": { "code": 16, "name": "Issuer key ID" }, "keyId": "139563682a020d0a" }
+        { "type": { "code": 16, "name": "Issuer Key ID" }, "keyId": "139563682a020d0a" }
       ],
       "digestPrefix": "PSs=",
       "signature": {
@@ -980,16 +980,16 @@ I8kWVkXU6vFOi+HWvv/ira7ofJu16NnoUkhclkUrk0mXubZvyl4GBg==
       "hash": { "code": 10, "name": "SHA2-512" },
       "hashedSubpackets": [
         {
-          "type": { "code": 2, "name": "Created" },
+          "type": { "code": 2, "name": "Signature Creation Time" },
           "critical": true,
           "time": "2022-11-30T16:08:03Z"
         },
         {
-          "type": { "code": 11, "name": "Preferred ciphers for v1 SEIPD" },
+          "type": { "code": 11, "name": "Preferred Symmetric Ciphers for v1 SEIPD" },
           "ciphers": [{ "code": 9, "name": "AES-256" }, { "code": 7, "name": "AES-128" }]
         },
         {
-          "type": { "code": 21, "name": "Preferred hashes" },
+          "type": { "code": 21, "name": "Preferred Hash Algorithms" },
           "hashes": [
             { "code": 10, "name": "SHA2-512" },
             { "code": 14, "name": "SHA3-512" },
@@ -998,11 +998,11 @@ I8kWVkXU6vFOi+HWvv/ira7ofJu16NnoUkhclkUrk0mXubZvyl4GBg==
           ]
         },
         {
-          "type": { "code": 22, "name": "Preferred compression" },
+          "type": { "code": 22, "name": "Preferred Compression Algorithms" },
           "compressions": [{ "code": 0, "name": "uncompressed" }]
         },
         {
-          "type": { "code": 27, "name": "Key flags" },
+          "type": { "code": 27, "name": "Key Flags" },
           "critical": true,
           "flags": { "octets": "Aw==", "names": ["certify", "sign"] }
         },
@@ -1011,12 +1011,12 @@ I8kWVkXU6vFOi+HWvv/ira7ofJu16NnoUkhclkUrk0mXubZvyl4GBg==
           "flags": { "octets": "CQ==", "names": ["v1 SEIPD", "v2 SEIPD"] }
         },
         {
-          "type": { "code": 33, "name": "Issuer fingerprint" },
+          "type": { "code": 33, "name": "Issuer Fingerprint" },
           "version": 6,
           "fingerprint": "cb186c4f0609a697e4d52dfa6c722b0c1f1e27c18a56708f6525ec27bad9acc9"
         },
         {
-          "type": { "code": 39, "name": "Preferred AEAD ciphersuites" },
+          "type": { "code": 39, "name": "Preferred AEAD Ciphersuites" },
           "ciphersuites": [
             { "cipher": { "code": 9, "name": "AES-256" }, "aead": { "code": 2, "name": "OCB" } },
             { "cipher": { "code": 7, "name": "AES-128" }, "aead": { "code": 2, "name": "OCB" } }
@@ -1049,17 +1049,17 @@ I8kWVkXU6vFOi+HWvv/ira7ofJu16NnoUkhclkUrk0mXubZvyl4GBg==
       "hash": { "code": 10, "name": "SHA2-512" },
       "hashedSubpackets": [
         {
-          "type": { "code": 2, "name": "Created" },
+          "type": { "code": 2, "name": "Signature Creation Time" },
           "critical": true,
           "time": "2022-11-30T16:08:03Z"
         },
         {
-          "type": { "code": 27, "name": "Key flags" },
+          "type": { "code": 27, "name": "Key Flags" },
           "critical": true,
           "flags": { "octets": "DA==", "names": ["encrypt communications", "encrypt storage"] }
         },
         {
-          "type": { "code": 33, "name": "Issuer fingerprint" },
+          "type": { "code": 33, "name": "Issuer Fingerprint" },
           "version": 6,
           "fingerprint": "cb186c4f0609a697e4d52dfa6c722b0c1f1e27c18a56708f6525ec27bad9acc9"
         }
@@ -1339,12 +1339,12 @@ HlGDdw36UY70Cw==
       "hash": { "code": 10, "name": "SHA2-512" },
       "hashedSubpackets": [
         {
-          "type": { "code": 2, "name": "Created" },
+          "type": { "code": 2, "name": "Signature Creation Time" },
           "critical": true,
           "time": "2024-09-05T14:40:58Z"
         },
         {
-          "type": { "code": 33, "name": "Issuer fingerprint" },
+          "type": { "code": 33, "name": "Issuer Fingerprint" },
           "critical": true,
           "version": 6,
           "fingerprint": "cb186c4f0609a697e4d52dfa6c722b0c1f1e27c18a56708f6525ec27bad9acc9"
@@ -1445,14 +1445,14 @@ This is the message from section 12.1, without its content.
       "algorithm": { "code": 22, "name": "EdDSALegacy" },
       "hash": { "code": 8, "name": "SHA2-256" },
       "hashedSubpackets": [
-        { "type": { "code": 2, "name": "Created" }, "time": "2016-06-22T16:38:19Z" },
+        { "type": { "code": 2, "name": "Signature Creation Time" }, "time": "2016-06-22T16:38:19Z" },
         {
-          "type": { "code": 28, "name": "Signer's user ID" },
+          "type": { "code": 28, "name": "Signer's User ID" },
           "text": "patrice.lumumba@example.net"
         }
       ],
       "unhashedSubpackets": [
-        { "type": { "code": 16, "name": "Issuer key ID" }, "keyId": "139563682a020d0a" }
+        { "type": { "code": 16, "name": "Issuer Key ID" }, "keyId": "139563682a020d0a" }
       ],
       "digestPrefix": "PSs=",
       "signature": {
@@ -1585,7 +1585,7 @@ packets = [* packet, ? last-packet]
 packet = packet-with<header>
 last-packet = raw / packet-with<indeterminate>
 
-header = { ? lengthSize: 1 / 2 / 5, ? chunks: [* power-of-two] }
+header = { ? lengthSize: 1 / 2 / 5, ? partialBodyLengths: [* power-of-two] }
   / { format: "legacy", ? lengthSize: 1 / 2 / 4 }
 indeterminate = { format: "legacy", lengthSize: 0 }
 
@@ -1909,10 +1909,10 @@ The schema does not express these rules:
 - the limits of the numbers in an `oid` (section 3)
 - that a value fits its count, such as a file name of at most 255 octets (section 3)
 - that a writer uses lowercase hex digits, members where they are possible, and no defaults (sections 3, 4.1, 4.2 and 6)
-- that a length fits its `lengthSize`, that the entries of `chunks` fit the body, and that the Legacy format has only the types 0 to 15 (sections 4.1 and 6)
+- that a length fits its `lengthSize`, that the entries of `partialBodyLengths` fit the body, and that the Legacy format has only the types 0 to 15 (sections 4.1 and 6)
 - which members an object with `omitted` needs, and `omitted` in a code, flags or curve object (section 4.5)
 - that an `octetCount` has a count octet (section 5.12)
-- that with an AEAD mode, only the IV of a version 5 secret key has the size for the cipher (section 5.13)
+- that with an AEAD algorithm, only the IV of a version 5 secret key has the size for the cipher (section 5.13)
 - that a document with a `status` has `checkedAt`, and that a `packet` number points to a packet (section 8)
 
 ## Appendix B. Invalid documents
@@ -1939,9 +1939,9 @@ A reader rejects each of these documents. The first column is only a number for 
 | 16 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "format": "old" } }] }` | The format is unknown |
 | 17 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "lengthSize": 2 } }] }` | Two octets cannot encode the length 5 |
 | 18 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "lengthSize": 3 } }] }` | No length takes 3 octets |
-| 19 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "format": "legacy", "chunks": [1] } }] }` | The Legacy format has no partial body lengths |
-| 20 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "chunks": [3] } }] }` | A chunk is not a power of two |
-| 21 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "chunks": [8] } }] }` | The chunks are longer than the body |
+| 19 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "format": "legacy", "partialBodyLengths": [1] } }] }` | The Legacy format has no partial body lengths |
+| 20 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "partialBodyLengths": [3] } }] }` | A partial body length is not a power of two |
+| 21 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "partialBodyLengths": [8] } }] }` | The partial body lengths are together longer than the body |
 | 22 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 20 }, "header": { "format": "legacy" }, "body": "" }] }` | The Legacy format has no packet type 20 |
 | 23 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "header": { "format": "legacy", "lengthSize": 0 } }, { "type": { "code": 13 }, "userId": "Alice" }] }` | A packet of indeterminate length is not the last |
 | 24 | `{ "formatVersion": 1, "packets": [{ "raw": "AA==" }, { "type": { "code": 13 }, "userId": "Alice" }] }` | An entry with `raw` is not the last |
@@ -1970,8 +1970,8 @@ A reader rejects each of these documents. The first column is only a number for 
 | 47 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 2 }, "version": 4, "signatureType": { "code": 0 }, "algorithm": { "code": 27 }, "hash": { "code": 8 }, "hashedSubpackets": [{ "type": { "code": 16 }, "keyId": "f231550c4f47e38e", "lengthSize": 2 }], "unhashedSubpackets": [], "digestPrefix": "AAA=", "signature": { "body": "" } }] }` | Two octets cannot encode the length 9 |
 | 48 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 2 }, "version": 4, "signatureType": { "code": 0 }, "algorithm": { "code": 27 }, "hash": { "code": 8 }, "hashedSubpackets": [{ "type": { "code": 16 }, "keyId": "f231550c4f47e38e", "note": "x" }], "unhashedSubpackets": [], "digestPrefix": "AAA=", "signature": { "body": "" } }] }` | `note` is not a member of this subpacket |
 | 49 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 4, "cipher": { "code": 9 }, "s2k": { "type": { "code": 3 }, "hash": { "code": 8 }, "salt": "AAAAAAAAAAA=", "octetCount": 65537 }, "encryptedSessionKey": "" }] }` | No count octet stands for 65537 |
-| 50 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 6, "cipher": { "code": 9 }, "aead": { "code": 2 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAA", "encryptedSessionKey": "", "tag": "AAAAAAAAAAAAAAAAAAAAAA==" }] }` | The IV of the AEAD mode 2 needs 15 octets |
-| 51 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 6, "cipher": { "code": 9 }, "aead": { "code": 9 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAAAAAAAAAAAAAAAAAA", "encryptedSessionKey": "", "tag": "AAAAAAAAAAAAAAAAAAAAAA==" }] }` | The size of the IV is not known for the AEAD mode 9 |
+| 50 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 6, "cipher": { "code": 9 }, "aead": { "code": 2 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAA", "encryptedSessionKey": "", "tag": "AAAAAAAAAAAAAAAAAAAAAA==" }] }` | The IV of the AEAD algorithm 2 needs 15 octets |
+| 51 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 3 }, "version": 6, "cipher": { "code": 9 }, "aead": { "code": 9 }, "s2k": { "type": { "code": 0 }, "hash": { "code": 8 } }, "iv": "AAAAAAAAAAAAAAAAAAAA", "encryptedSessionKey": "", "tag": "AAAAAAAAAAAAAAAAAAAAAA==" }] }` | The size of the IV is not known for the AEAD algorithm 9 |
 | 52 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13 }, "userId": "Alice", "userId": "Bob" }] }` | The packet has two members with the name `userId` |
 | 53 | `{ "formatVersion": 1, "packets": [{ "type": { "code": 13, "code": 2 }, "body": "" }] }` | The code has two members with the name `code` |
 | 54 | `{ "formatVersion": 1, "packets": [], "armor": { "type": "MESSAGE", "type": "SIGNATURE" } }` | Two members have the same name in a part that a reader ignores |

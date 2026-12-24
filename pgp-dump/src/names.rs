@@ -19,6 +19,44 @@ pub fn list(ids: &[u8], table: Table) -> String {
     names.collect::<Vec<_>>().join(", ")
 }
 
+/// Returns the label of a signature subpacket.
+pub fn subpacket_label(id: u8) -> Option<&'static str> {
+    Some(match id {
+        2 => "Created",
+        3 => "Expires after",
+        4 => "Exportable",
+        5 => "Trust signature",
+        6 => "Regular expression",
+        7 => "Revocable",
+        9 => "Key expires after",
+        10 => "Placeholder",
+        11 => "Preferred ciphers for v1 SEIPD",
+        12 => "Revocation key",
+        16 => "Issuer key ID",
+        20 => "Notation",
+        21 => "Preferred hashes",
+        22 => "Preferred compression",
+        23 => "Key server preferences",
+        24 => "Preferred key server",
+        25 => "Primary user ID",
+        26 => "Policy URI",
+        27 => "Key flags",
+        28 => "Signer's user ID",
+        29 => "Reason for revocation",
+        30 => "Features",
+        31 => "Signature target",
+        32 => "Embedded signature",
+        33 => "Issuer fingerprint",
+        34 => "Preferred AEAD modes",
+        35 => "Intended recipient fingerprint",
+        37 => "Attested certifications",
+        38 => "Key block",
+        39 => "Preferred AEAD ciphersuites",
+        100..=110 => "Private subpacket",
+        _ => return None,
+    })
+}
+
 pub fn cipher_with_aead(cipher_id: u8, aead_id: u8) -> String {
     format!("{} with {}", short(cipher_id, cipher), short(aead_id, aead))
 }

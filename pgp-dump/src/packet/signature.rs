@@ -100,7 +100,7 @@ fn subpackets(fields: &mut Fields<'_>, origin: &mut Origin) -> Result {
         let subpacket = fields.subpacket()?;
         let is_critical = subpacket.type_byte & 0x80 != 0;
         let id = subpacket.type_byte & 0x7f;
-        let label = names::subpacket(id).unwrap_or("Unknown subpacket");
+        let label = names::subpacket_label(id).unwrap_or("Unknown subpacket");
         let long_length_size = subpacket.long_length_size();
         let body = subpacket.body;
         let bytes = fields.buffer.get(body.clone()).unwrap_or_default();

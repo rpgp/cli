@@ -1,4 +1,4 @@
-use pgp_json::{Document, Error, Packet, Packets, to_text};
+use pgp_json::{Document, Error, Packet, Packets, names, to_text};
 use serde_json::{Value, json};
 
 const SPEC: &str = include_str!("../SPEC.md");
@@ -116,6 +116,22 @@ fn text_has_the_layout_of_the_examples() {
 }
 
 #[test]
+fn subpackets_have_the_names_of_the_registries() {
+    let (_, section) = SPEC.split_once("### 6.1 Signature subpackets").unwrap();
+    let (section, _) = section.split_once("### 6.2").unwrap();
+    let mut count = 0;
+    for row in section.lines() {
+        let mut cells = row.split(" | ");
+        let code = cells.next().unwrap().trim_start_matches("| ");
+        if let Ok(code) = code.parse() {
+            assert_eq!(names::subpacket(code), cells.next());
+            count += 1;
+        }
+    }
+    assert_eq!(count, 27);
+}
+
+#[test]
 fn invalid_documents_are_rejected() {
     let (_, appendix) = SPEC.split_once("## Appendix B. Invalid documents").unwrap();
     let mut accepted = Vec::new();
@@ -228,11 +244,19 @@ fn documents_without_the_right_octets_are_rejected() {
         ),
         (
             "/packets/1/header",
-            json!({ "format": "legacy", "chunks": [1] }),
-            "`chunks`",
+            json!({ "format": "legacy", "partialBodyLengths": [1] }),
+            "`partialBodyLengths`",
         ),
-        ("/packets/1/header", json!({ "chunks": [3] }), "`chunks`"),
-        ("/packets/1/header", json!({ "chunks": [1024] }), "`chunks`"),
+        (
+            "/packets/1/header",
+            json!({ "partialBodyLengths": [3] }),
+            "`partialBodyLengths`",
+        ),
+        (
+            "/packets/1/header",
+            json!({ "partialBodyLengths": [1024] }),
+            "`partialBodyLengths`",
+        ),
         (
             "/packets/1/header",
             json!({ "lengthSize": 2 }),
