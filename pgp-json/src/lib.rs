@@ -1,4 +1,4 @@
-//! Converts OpenPGP packets to JSON and back, without losing an octet.
+//! Converts OpenPGP packets to JSON and back, without losing an octet of their bodies.
 
 mod data;
 mod document;

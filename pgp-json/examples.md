@@ -1,10 +1,10 @@
 # Examples
 
-These are complete documents of the format that [SPEC.md](SPEC.md) defines. Converting the JSON gives the octets in the armor.
+These are complete documents of the format that [SPEC.md](SPEC.md) defines, with the data that they are from. Converting the JSON gives the octets in the armor. Only the examples 1 and 6 give other packet headers.
 
 ## 1. Signed message
 
-This message has headers in the Legacy format.
+Two packets of this message have headers in the Legacy format. The JSON does not show this, and converting it gives headers in the OpenPGP format.
 
 ```text
 -----BEGIN PGP MESSAGE-----
@@ -23,7 +23,6 @@ Y2gqAg0KPSsA/i+iCfgwI9snylPJLs/4Cb68noU8T+JGDI45yxmXL91mAQDQxkQK
   "packets": [
     {
       "type": { "code": 4, "name": "One-Pass Signature" },
-      "header": { "format": "legacy" },
       "version": 3,
       "signatureType": { "code": 0, "name": "binary document" },
       "hash": { "code": 8, "name": "SHA2-256" },
@@ -40,7 +39,6 @@ Y2gqAg0KPSsA/i+iCfgwI9snylPJLs/4Cb68noU8T+JGDI45yxmXL91mAQDQxkQK
     },
     {
       "type": { "code": 2, "name": "Signature" },
-      "header": { "format": "legacy" },
       "version": 4,
       "signatureType": { "code": 0, "name": "binary document" },
       "algorithm": { "code": 22, "name": "EdDSALegacy" },
@@ -332,7 +330,7 @@ yBUBOy2cxAACHqk5Ofk6CuX5RTkpXAA=
 This document has, in this order:
 
 1. A Marker packet, which has no members of its own.
-2. A User ID packet whose length takes five octets, although one is enough.
+2. A User ID packet whose length takes five octets, although one is enough. Converting the JSON gives a length of one octet.
 3. A User ID packet that is not valid UTF-8.
 4. A signature whose first MPI has a bit count of 8 for the number 1. Only its key material has a `body`.
 5. A User ID packet that is cut off.
@@ -357,7 +355,6 @@ ygNQR1DN/wAAAANCb2LNA0Jv/8IQBAARCAAAAACrzQAIAQABAc0FQWw=
     },
     {
       "type": { "code": 13, "name": "User ID" },
-      "header": { "lengthSize": 5 },
       "userId": "Bob",
       "computed": { "offset": 5, "length": 9 }
     },

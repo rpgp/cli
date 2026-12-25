@@ -1,6 +1,6 @@
 # pgp-json
 
-Converts OpenPGP packets to JSON and back, without losing an octet.
+Converts OpenPGP packets to JSON and back, without losing an octet of their bodies.
 
 [SPEC.md](SPEC.md) defines the format. Every sequence of octets has a JSON form, also damaged
 packets and packets of unknown types. The format shows what the packets say, and does not check
@@ -42,8 +42,8 @@ assert_eq!(document.encode()?, b"\xcd\x05Alice");
 # Ok::<_, Box<dyn std::error::Error>>(())
 ```
 
-`encode` rejects a document that cannot give back the right octets, and names the place of the
-error.
+Every packet has its original type and body, and a new header. `encode` rejects a document that is
+not valid, and names the place of the error.
 
 ## License
 

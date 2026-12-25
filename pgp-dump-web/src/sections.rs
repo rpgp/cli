@@ -72,7 +72,7 @@ impl Step {
             "Header" | "headers" => "6.2.2",
             "Checksum" | "checksum" if packet.id == 0 => "6.1",
             "Text" | "text" if packet.id == 0 => "7",
-            "header" | "raw" | "Not a packet" => "4.2",
+            "raw" | "Not a packet" => "4.2",
             "Hashed subpackets" | "Unhashed subpackets" => "5.2.3.7",
             "hashedSubpackets" | "unhashedSubpackets" => "5.2.3.7",
             "Type" | "signatureType" => signature_type_section(value),
@@ -125,7 +125,6 @@ impl Step {
         };
         Some(match name {
             "Armor" | "armor" => "2.1 Armor",
-            "header" => "4.1 Header",
             "body" => "4.2 Body",
             "raw" | "Not a packet" => "4.3 Raw octets",
             "computed" => "4.4 Computed values",
@@ -395,9 +394,8 @@ mod tests {
 
     #[test]
     fn both_views_lead_to_the_same_sections() {
-        // Headers have no row, integers are not split in the JSON, and short objects such as
-        // armor share a line.
-        let only_in_one = ["3.2", "3.7.1", "4", "4.2", "6.1", "6.2.2", "7", "11.2"];
+        // Integers are not split in the JSON, and short objects such as armor share a line.
+        let only_in_one = ["3.2", "3.7.1", "4", "6.1", "6.2.2", "7", "11.2"];
         for (name, data) in setup_fixtures() {
             let only_in_rows: &[&str] = match &*name {
                 "gnupg-ocb.asc" | "v4-signed-encrypted.asc" => &["9.3", "9.6"],
@@ -445,7 +443,6 @@ mod tests {
             ),
             ("\"names\"", "5.2.3.29", "6.1 Signature subpackets", "27"),
             ("\"keyId\"", "5.5.4.2", "4.4 Computed values", "keyId"),
-            ("\"format\"", "4.2", "4.1 Header", ""),
         ];
         for (text, rfc, heading, row) in expected {
             let sections = json_sections(&json, text);

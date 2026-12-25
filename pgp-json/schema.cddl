@@ -16,10 +16,8 @@
 ; - that only the armor of a cleartext signed message has a text or data, and
 ;   always one of them (section 2.1)
 ; - that an encoder uses lowercase hex digits, members where they are possible,
-;   and no defaults (sections 3, 4.1, 4.2 and 6)
-; - that a length fits its lengthSize, that the entries of partialBodyLengths
-;   fit the body, and that the Legacy format has only the types 0 to 15
-;   (sections 4.1 and 6)
+;   and no defaults (sections 3, 4.2 and 6)
+; - that the length of a subpacket fits its lengthSize (section 6)
 ; - that a version 6 secret key cannot have the usage 255 (section 5.6)
 ; - that an octetCount has a count octet (section 5.12)
 ; - that embedded signatures have members for exactly 16 levels (section 6.1)
@@ -68,13 +66,7 @@ power-of-two = 1 / 2 / 4 / 8 / 16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048 / 40
 
 ; --- Packets (section 4) ---
 
-packets = [* packet, ? last-packet]
-packet = packet-with<header>
-last-packet = raw / packet-with<indeterminate>
-
-header = { ? lengthSize: 1 / 2 / 5, ? partialBodyLengths: [* power-of-two] }
-  / { format: "legacy", ? lengthSize: 1 / 2 / 4 }
-indeterminate = { format: "legacy", lengthSize: 0 }
+packets = [* packet, ? raw]
 
 raw = { raw: base64, ? computed: computed }
 
@@ -92,23 +84,23 @@ computed = {
   * private-name => any,
 }
 
-common<T, H> = (type: code-of<T>, ? header: H, ? computed: computed)
+common<T> = (type: code-of<T>, ? computed: computed)
 
 ; --- Packet types (section 5) ---
 
-packet-with<H> =
-    { common<0..63, H>, body: base64 }
-  / { common<1, H>, pkesk }
-  / { common<2, H>, signature-fields }
-  / { common<3, H>, skesk }
-  / { common<4, H>, one-pass }
-  / { common<(5 / 7), H>, secret-key }
-  / { common<(6 / 14), H>, public-key }
-  / { common<8, H>, algorithm: code, data: base64 }
-  / { common<11, H>, format: code, fileName: text, date: utc-time, text-or-data }
-  / { common<13, H>, userId: text }
-  / { common<17, H>, subpackets: [* attribute-subpacket] }
-  / { common<18, H>, protected-data }
+packet =
+    { common<0..63>, body: base64 }
+  / { common<1>, pkesk }
+  / { common<2>, signature-fields }
+  / { common<3>, skesk }
+  / { common<4>, one-pass }
+  / { common<(5 / 7)>, secret-key }
+  / { common<(6 / 14)>, public-key }
+  / { common<8>, algorithm: code, data: base64 }
+  / { common<11>, format: code, fileName: text, date: utc-time, text-or-data }
+  / { common<13>, userId: text }
+  / { common<17>, subpackets: [* attribute-subpacket] }
+  / { common<18>, protected-data }
 
 protected-data = (
      version: 1, data: base64

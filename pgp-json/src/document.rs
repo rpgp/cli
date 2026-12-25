@@ -36,7 +36,7 @@ impl Document {
         &self.packets
     }
 
-    /// Returns the octets of all packets.
+    /// Returns the octets of all packets, with new headers.
     ///
     /// # Errors
     ///

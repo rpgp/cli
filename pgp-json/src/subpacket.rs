@@ -4,7 +4,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     error::{Error, Result},
-    header::{default_size, length_octets, length_size, read_length},
+    header::{default_size, length_octets, read_length},
     names::{self, Table},
     signature::signature,
     transcoder::{self, Len, Transcoder},
@@ -176,4 +176,13 @@ fn attribute_members(id: u8, subpacket: &mut Transcoder<'_>) -> Result {
     subpacket.code("format", names::image_format)?;
     subpacket.constant(&[0; 12])?;
     subpacket.octets("data", Len::Rest)
+}
+
+/// Returns the `lengthSize` of a subpacket.
+fn length_size(object: &Map<String, Value>) -> Result<Option<usize>> {
+    let Some(size) = object.get("lengthSize") else {
+        return Ok(None);
+    };
+    let size = size.as_u64().and_then(|size| size.try_into().ok());
+    size.map(Some).ok_or(Error::InvalidValue("lengthSize"))
 }

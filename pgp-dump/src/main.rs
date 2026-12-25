@@ -42,7 +42,7 @@ struct Args {
     #[arg(long)]
     offsets: bool,
 
-    /// Print JSON that holds every byte, as `pgp-json` defines it
+    /// Print JSON that holds every byte of the packet bodies, as `pgp-json` defines it
     #[arg(short, long, conflicts_with_all = ["hex", "full", "mpis", "interactive"])]
     json: bool,
 

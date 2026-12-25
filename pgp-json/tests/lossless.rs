@@ -5,9 +5,64 @@ use serde_json::Value;
 
 fn assert_lossless(octets: &[u8]) -> Value {
     let json = serde_json::to_string(&Document::new(Packets::new(octets))).unwrap();
-    let document = serde_json::from_str::<Document>(&json).unwrap();
-    assert!(document.encode().as_deref() == Ok(octets), "{json}");
+    let encoded = encode(&json);
+    assert!(split_packets(&encoded) == split_packets(octets), "{json}");
+    let document = Document::new(Packets::new(&encoded));
+    assert_eq!(serde_json::to_string(&document).unwrap(), json);
     serde_json::from_str(&json).unwrap()
+}
+
+fn encode(json: &str) -> Vec<u8> {
+    let document = serde_json::from_str::<Document>(json).unwrap();
+    document.encode().unwrap()
+}
+
+fn split_packets(mut octets: &[u8]) -> (Vec<(u8, Vec<u8>)>, &[u8]) {
+    let packets = std::iter::from_fn(|| take_packet(&mut octets)).collect();
+    (packets, octets)
+}
+
+fn take_packet(octets: &mut &[u8]) -> Option<(u8, Vec<u8>)> {
+    let mut rest = *octets;
+    let mut body = Vec::new();
+    let tag = take_number(&mut rest, 1)?;
+    let id = match tag {
+        0..0x80 => return None,
+        0x80..0xc0 => {
+            let len = match tag & 3 {
+                3 => rest.len(),
+                exponent => take_number(&mut rest, 1 << exponent)?,
+            };
+            body.extend(take(&mut rest, len)?);
+            tag >> 2 & 15
+        }
+        _ => loop {
+            let first = take_number(&mut rest, 1)?;
+            let len = match first {
+                0..192 => first,
+                192..224 => ((first - 192) << 8) + take_number(&mut rest, 1)? + 192,
+                224..255 => 1 << (first - 224),
+                _ => take_number(&mut rest, 4)?,
+            };
+            body.extend(take(&mut rest, len)?);
+            if !(224..255).contains(&first) {
+                break tag & 63;
+            }
+        },
+    };
+    *octets = rest;
+    Some((id as u8, body))
+}
+
+fn take_number(octets: &mut &[u8], len: usize) -> Option<usize> {
+    let octets = take(octets, len)?.iter();
+    Some(octets.fold(0, |number, octet| number << 8 | usize::from(*octet)))
+}
+
+fn take<'a>(octets: &mut &'a [u8], len: usize) -> Option<&'a [u8]> {
+    let (taken, rest) = octets.split_at_checked(len)?;
+    *octets = rest;
+    Some(taken)
 }
 
 fn first_packet(octets: &[u8]) -> Value {
@@ -66,6 +121,33 @@ fn dearmor(text: &[u8]) -> Vec<u8> {
     let (body, _) = body.split_once("-----END").unwrap();
     let lines = body.lines().filter(|line| !line.starts_with('='));
     BASE64_STANDARD.decode(lines.collect::<String>()).unwrap()
+}
+
+#[test]
+fn packets_get_the_shortest_header_in_the_openpgp_format() {
+    let lengths = [
+        (1, vec![1]),
+        (191, vec![191]),
+        (192, vec![192, 0]),
+        (8383, vec![223, 255]),
+        (8384, vec![255, 0, 0, 32, 192]),
+    ];
+    for (len, length) in lengths {
+        let body = vec![b'a'; len];
+        let len = (len as u32).to_be_bytes();
+        let partial = ((body.len() - 1) as u32).to_be_bytes();
+        let packets = [
+            [&[0xcd, 255], &len[..], &body].concat(),
+            [&[0xb6], &len[..], &body].concat(),
+            [&[0xb7], &body[..]].concat(),
+            [&[0xcd, 224, b'a', 255], &partial[..], &body[1..]].concat(),
+        ];
+        for packet in packets {
+            let json = serde_json::to_string(&Document::new(Packets::new(&packet))).unwrap();
+            assert!(!json.contains("header"), "{json}");
+            assert_eq!(encode(&json), [&[0xcd], &length[..], &body].concat());
+        }
+    }
 }
 
 #[test]

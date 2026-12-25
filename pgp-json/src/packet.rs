@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// The members of every packet.
-const COMMON: &[&str] = &["type", "header", "computed"];
+const COMMON: &[&str] = &["type", "computed"];
 
 /// The JSON object of a packet.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -24,9 +24,6 @@ impl Packet {
     fn decode(frame: &Frame<'_>) -> Self {
         let id = value::code_to_json(frame.id, names::packet);
         let mut object = Map::from_iter([("type".into(), id)]);
-        if !frame.header.is_empty() {
-            object.insert("header".into(), frame.header.clone().into());
-        }
         let (members, err) = transcoder::decode(&frame.body, 0, layout(frame.id));
         let identity = matches!(frame.id, 5 | 6 | 7 | 14)
             .then(|| key::identify(&members))
@@ -52,11 +49,12 @@ impl Packet {
         packet
     }
 
-    /// Returns the octets of the packet. Some packets are only possible at the end of the data.
+    /// Returns the octets of the packet, with a new header.
     ///
     /// # Errors
     ///
-    /// If the members are not valid.
+    /// If the members are not valid, if the body is longer than 4 GiB, or if a packet with `raw` is
+    /// not the last.
     pub fn encode(&self, is_last: bool) -> Result<Vec<u8>> {
         let Self(object) = self;
         if object.contains_key("raw") {
@@ -68,16 +66,8 @@ impl Packet {
             });
         }
         let id = self.id().ok_or(Error::InvalidValue("type"))?;
-        let header = match object.get("header") {
-            Some(header) => header.as_object().ok_or(Error::InvalidValue("header"))?,
-            None => &Map::new(),
-        };
-        let frame = Frame {
-            id,
-            header: header.clone(),
-            body: transcoder::encode(object, COMMON, layout(id))?.into(),
-        };
-        frame.encode(is_last)
+        let body = transcoder::encode(object, COMMON, layout(id))?.into();
+        Frame { id, body }.encode()
     }
 
     /// Returns the packet type ID, or `None` for octets that are not a complete packet.

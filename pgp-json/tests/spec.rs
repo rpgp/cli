@@ -77,12 +77,19 @@ fn without_context(packet: &Packet) -> Packet {
 }
 
 #[test]
-fn examples_give_their_octets() {
+fn only_two_examples_give_other_headers() {
     let examples = setup_examples();
     assert_eq!(examples.len(), EXAMPLE_COUNT);
-    for Example { documents, blocks } in examples {
+    for (index, Example { documents, blocks }) in examples.iter().enumerate() {
         let octets = documents.iter().map(Document::encode);
-        assert_eq!(octets.collect::<Result<Vec<_>, _>>(), Ok(blocks));
+        let octets = octets.collect::<Result<Vec<_>, _>>().unwrap();
+        let has_other_headers = matches!(index + 1, 1 | 6);
+        assert_eq!(
+            octets != *blocks,
+            has_other_headers,
+            "example {}",
+            index + 1
+        );
     }
 }
 
@@ -145,7 +152,7 @@ fn invalid_documents_are_rejected() {
         }
         count += 1;
     }
-    assert_eq!(count, 56);
+    assert_eq!(count, 48);
     assert!(accepted.is_empty(), "{accepted:?}");
 }
 
@@ -196,19 +203,6 @@ fn values_that_give_no_octets_are_ignored() {
 }
 
 #[test]
-fn packets_without_a_header_keep_their_content() {
-    let mut document = setup_certificate();
-    let octets = encode(&document).unwrap();
-    for packet in document["packets"].as_array_mut().unwrap() {
-        packet.as_object_mut().unwrap().shift_remove("header");
-    }
-    let encoded = encode(&document).unwrap();
-    assert_ne!(encoded, octets);
-    let decoded = serde_json::to_value(Document::new(Packets::new(&encoded))).unwrap();
-    assert_eq!(decoded, document);
-}
-
-#[test]
 fn identifiers_can_have_uppercase_digits() {
     let document = setup_certificate();
     let key_id = &document["packets"][2]["unhashedSubpackets"][0]["keyId"];
@@ -247,33 +241,6 @@ fn documents_without_the_right_octets_are_rejected() {
         ),
         ("/packets/1/userId", json!("a\0"), "`userId`"),
         ("/packets/1/userId", json!("\u{fffe}"), "`userId`"),
-        ("/packets/1/header", json!({ "format": "old" }), "`format`"),
-        (
-            "/packets/1/header",
-            json!({ "format": "legacy", "lengthSize": 0 }),
-            "indeterminate",
-        ),
-        (
-            "/packets/1/header",
-            json!({ "format": "legacy", "partialBodyLengths": [1] }),
-            "`partialBodyLengths`",
-        ),
-        (
-            "/packets/1/header",
-            json!({ "partialBodyLengths": [3] }),
-            "`partialBodyLengths`",
-        ),
-        (
-            "/packets/1/header",
-            json!({ "partialBodyLengths": [1024] }),
-            "`partialBodyLengths`",
-        ),
-        (
-            "/packets/1/header",
-            json!({ "lengthSize": 2 }),
-            "`lengthSize`",
-        ),
-        ("/packets/1/header", json!({ "other": 1 }), "`other`"),
         ("/packets/2/digestPrefix", json!("AAAA"), "`digestPrefix`"),
         ("/packets/2/digestPrefix", json!("WdA"), "`digestPrefix`"),
         ("/packets/2/digestPrefix", json!("WdB="), "`digestPrefix`"),
@@ -324,7 +291,7 @@ fn unknown_members_are_rejected() {
         "/packets/2/hashedSubpackets/2/flags",
     ];
     for place in places {
-        for name in ["note", "body", "raw"] {
+        for name in ["note", "body", "header", "raw"] {
             let mut document = setup_certificate();
             document.pointer_mut(place).unwrap()[name] = "AA==".into();
             assert!(encode(&document).is_err(), "{place} can have `{name}`");
@@ -337,10 +304,7 @@ fn missing_members_are_rejected() {
     for place in ["", "/packets/0", "/packets/2", "/packets/2/signature"] {
         let complete = setup_certificate();
         let object = complete.pointer(place).unwrap().as_object().unwrap();
-        for name in object
-            .keys()
-            .filter(|name| !matches!(name.as_str(), "computed" | "header"))
-        {
+        for name in object.keys().filter(|name| name.as_str() != "computed") {
             let mut document = complete.clone();
             let object = document.pointer_mut(place).unwrap().as_object_mut();
             object.unwrap().shift_remove(name);

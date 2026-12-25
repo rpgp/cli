@@ -4,13 +4,13 @@ Status: draft. Until `pgp-json` 1.0 is released, the format can change without a
 
 ## Abstract
 
-This document defines a JSON format for OpenPGP packets. Every sequence of octets has a JSON form that shows the fields of its packets. An encoder converts OpenPGP data to this format, and a decoder converts it back to the same octets.
+This document defines a JSON format for OpenPGP packets. Every sequence of octets has a JSON form that shows the fields of its packets. An encoder converts OpenPGP data to this format, and a decoder converts it back. The type and the body of every packet stay the same, octet for octet.
 
 ## 1. Introduction
 
 OpenPGP data is a sequence of binary packets ([RFC 9580]). Tools print packets as text for people, but each tool has a layout of its own, and the text cannot be converted back to packets. This format is for people and for programs, and it has four goals:
 
-- **Lossless.** Every sequence of octets has a JSON form, and converting it back gives the same octets. This includes damaged packets and packets of unknown types.
+- **Lossless.** Every sequence of octets has a JSON form. Converting it back gives packets with the same types and the same bodies, octet for octet. This includes packets of unknown types, and damaged data. Only the headers of the packets are new (section 4.1).
 - **Readable.** Values have their meaning, such as `"2019-01-22T11:56:25Z"`, and codes have names.
 - **Predictable.** The same octets give the same packets in JSON, whichever program writes them. Only names and computed values can differ.
 - **Composable.** A packet, a subpacket and key material have the same form everywhere. Another format can contain them without the document around them, if it says which `formatVersion` applies.
@@ -111,7 +111,7 @@ A file can give several documents. They follow one another, each with a line fee
 - **Armored blocks.** Each armored block has a document of its own. A cleartext signed message gives two: the first has `armor` with the text and an empty `packets`, and the second has the signature.
 - **Parts of a block.** An encoder MAY start a new document before any packet of a block. In a file with many certificates, it SHOULD start one before each Public Key (6) or Secret Key (5) packet, so that a program can process one certificate at a time.
 
-The octets of a block are those of all its documents together. Only the last of them has `armor`, and only the last can end with `raw` octets (section 4.3) or with a packet of indeterminate length (section 4.1).
+The octets of a block are those of all its documents together. Only the last of them has `armor`, and only the last can end with `raw` octets (section 4.3).
 
 ### 2.3 Other members
 
@@ -142,7 +142,7 @@ The tables in this document use these types:
 
 These rules apply to them:
 
-- **Numbers.** A number stands for a field of a fixed size, and has the range of this field. A field of one octet has the range 0 to 255. The largest fields have four octets and the range 0 to 4294967295. This limits a single length field, but not the data, because a packet with partial body lengths or an indeterminate length can be longer (section 4.1). A number has no minus sign, no fraction and no exponent.
+- **Numbers.** A number stands for a field of a fixed size, and has the range of this field. A field of one octet has the range 0 to 255. The largest fields have four octets and the range 0 to 4294967295. This limits a single length field, but not the data, because a packet with partial body lengths can be longer (section 4.1). A number has no minus sign, no fraction and no exponent.
 - **Booleans.** `true` stands for the octet 1 and `false` for the octet 0, unless the table of the member gives other octets.
 - **Base64.** The string has the standard alphabet with `+` and `/`, padding with `=`, no line breaks, and no unused bits that are set. The same octets therefore always have the same form. I-JSON recommends the variant base64url, but this format uses the alphabet of ASCII armor.
 - **Hex.** Fingerprints, key IDs and similar identifiers have this type, because people compare them with what other programs show.
@@ -172,46 +172,22 @@ A packet is an object with these members:
 | Member | Value | Present |
 | --- | --- | --- |
 | `type` | The packet type ID, as a code from 0 to 63 | Always, except with `raw` |
-| `header` | The form of the header (section 4.1) | If it is not the default |
 | The members of the type | Section 5 | If they can represent the packet |
 | `body` | The body of the packet, in base64 (section 4.2) | If the members of the type cannot |
 | `raw` | Octets that are not a complete packet (section 4.3) | For such octets, with no other member except `computed` |
 | `computed` | Values that a decoder ignores (section 4.4) | Optional |
 
-The octets of a packet are its header and its body. In a packet with partial body lengths, the body is the contents of all parts together.
+The octets of a packet are a header (section 4.1) and its body. If a packet has partial body lengths, its body is the contents of all parts together.
 
 The members do not say that the packet is correct. A packet can have members and still break the rules of [RFC 9580], for example with a salt of the wrong length. A program that uses a packet has to check these rules itself.
 
-### 4.1 Header
+### 4.1 Headers
 
-The first octet of a packet gives the format of its header (section 4.2 of [RFC 9580]). The values 0xC0 to 0xFF are the OpenPGP format, and the values 0x80 to 0xBF are the Legacy format. The Legacy format has only the packet types 0 to 15.
+The header of a packet is not in the JSON. Its form says nothing about the content of the packet, and neither fingerprints nor signatures over keys and user IDs depend on it.
 
-By default, a header has the OpenPGP format, and its length has the default size for the length of the body. `lengthSize` is the number of octets of the length field:
+A decoder writes a new header. It MUST have the OpenPGP format, and its length MUST take as few octets as possible (section 4.2.1 of [RFC 9580]): one for a body of up to 191 octets, two for up to 8383, and five for up to 4294967295. A longer body needs partial body lengths, and the decoder chooses their sizes.
 
-| Format | `lengthSize` | Possible lengths | Default for the lengths |
-| --- | --- | --- | --- |
-| OpenPGP | 1 | 0 to 191 | 0 to 191 |
-| OpenPGP | 2 | 192 to 8383 | 192 to 8383 |
-| OpenPGP | 5 | 0 to 4294967295 | 8384 to 4294967295 |
-| Legacy | 1 | 0 to 255 | 0 to 255 |
-| Legacy | 2 | 0 to 65535 | 256 to 65535 |
-| Legacy | 4 | 0 to 4294967295 | 65536 to 4294967295 |
-| Legacy | 0 | Any length, because it is indeterminate | None |
-
-If a header differs from the default, `header` is an object with these members:
-
-| Member | Value | Present |
-| --- | --- | --- |
-| `format` | The string `"legacy"` | If the header has the Legacy format |
-| `lengthSize` | A number from the table above | If it is not the default for the length |
-| `partialBodyLengths` | An array with the lengths of all parts except the last | If the packet has partial body lengths |
-
-These rules apply:
-
-- **Indeterminate length.** Such a packet extends to the end of the block, so it is the last entry of `packets`.
-- **Partial body lengths.** Each entry of `partialBodyLengths` is a power of two from 1 to 1073741824. Together, they are not longer than the body. The last part holds what the others leave, and `lengthSize` is the size of its length. Only the OpenPGP format has partial body lengths.
-
-`header` says nothing about the content of a packet. Fingerprints, and signatures over keys and user IDs, do not depend on it. It is there because the format keeps every octet. A program that does not need the same octets can remove it, and the packet then has the default header.
+The octets of a document can therefore differ from the original data in their headers. A signature over a whole file, such as a file with a certificate, applies only to the original file.
 
 ### 4.2 Body
 
@@ -232,7 +208,7 @@ An encoder MUST use the members if they reproduce the original octets, and `body
 
 The `body` is in the smallest object that needs it. A signature with a damaged MPI, for example, has a `body` in its key material, and its other members stay readable. Other objects, such as `protection` or `s2k`, have no `body`. If one of them cannot represent its octets, the closest object of the three kinds around it has the `body`.
 
-An object never has both a `body` and members of its own. The members `type`, `header`, `critical`, `lengthSize` and `computed` can be next to a `body`.
+An object never has both a `body` and members of its own. The members `type`, `critical`, `lengthSize` and `computed` can be next to a `body`.
 
 ### 4.3 Raw octets
 
@@ -249,8 +225,8 @@ A packet or a subpacket can have `computed`, an object with what a program finds
 | `packets` | array of packets | The packets inside compressed data, or inside encrypted data that the encoder can decrypt |
 | `secretKey` | key material | A secret key that the encoder can decrypt, with the members of section 7.2 |
 | `warnings` | array of texts | Notes for people, such as why a packet has a `body`, or that a password is wrong |
-| `offset` | number | Where the packet starts, as a number of octets from the start of the block, or of the decompressed or decrypted data |
-| `length` | number | How many octets the packet takes, including its header |
+| `offset` | number | Where the packet starts in the original data, as a number of octets from the start of the block, or of the decompressed or decrypted data |
+| `length` | number | How many octets the packet takes in the original data, including its header |
 
 `offset` and `length` stand for no field, so they have no limit.
 
@@ -440,7 +416,7 @@ A subpacket is an object with these members:
 These rules apply:
 
 - **Type.** In a signature, the highest bit of the type octet is the critical bit, and the other seven bits are the type (section 5.2.3.7 of [RFC 9580]). In a user attribute, all eight bits are the type (section 5.12 of [RFC 9580]), and a subpacket has no `critical`.
-- **Length.** The length of a subpacket counts the type octet and everything after it. A `lengthSize` of 1 is possible for the lengths 1 to 191, 2 for 192 to 16319, and 5 for all lengths up to 4294967295. The default is the smallest of them. This differs from packet headers, where two octets reach only up to 8383.
+- **Length.** The length of a subpacket counts the type octet and everything after it. A `lengthSize` of 1 is possible for the lengths 1 to 191, 2 for 192 to 16319, and 5 for all lengths up to 4294967295. The default is the smallest of them. This differs from packet headers, where two octets reach only up to 8383. `lengthSize` is in the JSON, because a signature covers the lengths of its hashed subpackets.
 - **Area.** The subpackets fill their area exactly. If they do not, or if a subpacket has the length 0, the object around the area has a `body`. This object is the packet, or the subpacket of an embedded signature.
 
 ### 6.1 Signature subpackets
@@ -481,7 +457,7 @@ These rules apply:
 - **Sizes.** A member without a size in the table takes all octets that are left. A `fingerprint`, a `digest` and the `octets` of flags can have any number of octets, also none.
 - **Arrays of codes.** An array of codes has one entry for each octet, in the order of the octets.
 - **Revocation Key.** The class octet is 0xC0 if `sensitive` is `true`, and 0x80 if it is `false`. A subpacket with another class has a `body`.
-- **Embedded Signature.** The object in `signature` has no `type`, no `header`, no `body` and no `computed`. An embedded signature can contain other embedded signatures. The one in a Signature packet is level 1, and every subpacket for a level above 16 has a `body`.
+- **Embedded Signature.** The object in `signature` has no `type`, no `body` and no `computed`. An embedded signature can contain other embedded signatures. The one in a Signature packet is level 1, and every subpacket for a level above 16 has a `body`.
 
 ### 6.2 User attribute subpackets
 
@@ -573,8 +549,8 @@ These rules apply:
 
 ### 8.1 Encoders
 
-- An encoder MUST accept any octets, and MUST only write `packets` that reproduce them. The simplest way to ensure this is to convert each object back, and to use a `body` if the result differs.
-- An encoder MUST choose between members and `body` as section 4.2 says, and between `text` and `data` as section 3.1 says. It MUST write hex in lowercase, and MUST leave out members that have their default value or are empty: `lengthSize`, `critical` and `header`. Two encoders then give the same packets for the same octets.
+- An encoder MUST accept any octets, and MUST only write `packets` that reproduce them, except for the packet headers. The simplest way to ensure this is to convert each object back, and to use a `body` if the result differs.
+- An encoder MUST choose between members and `body` as section 4.2 says, and between `text` and `data` as section 3.1 says. It MUST write hex in lowercase, and MUST leave out `lengthSize` and `critical` if they have their default value. Two encoders then give the same packets for the same octets.
 - An encoder SHOULD write members in the order of the tables in this document. This makes documents easy to compare.
 
 ### 8.2 Decoders

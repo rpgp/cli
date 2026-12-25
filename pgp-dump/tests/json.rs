@@ -1,7 +1,7 @@
 use std::process::Command;
 
 use pgp_dump::{Secrets, SessionKey, split_blocks, write_json};
-use pgp_json::Document;
+use pgp_json::{Document, Packets};
 use serde_json::{Value, json};
 
 const V4_PUBLIC_KEY: &[u8] = include_bytes!("fixtures/v4-public-key.asc");
@@ -55,6 +55,10 @@ fn encode(document: &Value) -> Vec<u8> {
     document.unwrap().encode().unwrap()
 }
 
+fn with_new_headers(octets: &[u8]) -> Vec<u8> {
+    Document::new(Packets::new(octets)).encode().unwrap()
+}
+
 fn contents(document: &Value) -> impl Iterator<Item = &Value> {
     let packets = document["packets"].as_array().unwrap().iter();
     packets.filter_map(|packet| packet["computed"]["packets"].as_array()?.first())
@@ -68,11 +72,11 @@ fn warnings(document: &Value) -> Vec<&Value> {
 }
 
 #[test]
-fn documents_give_the_octets_of_their_blocks() {
+fn documents_give_the_packets_of_their_blocks() {
     for input in FIXTURES {
         let secrets = setup_password("password");
         let blocks = split_blocks(input);
-        let expected = blocks.iter().map(|block| block.bytes.to_vec());
+        let expected = blocks.iter().map(|block| with_new_headers(&block.bytes));
         let expected = expected.collect::<Vec<_>>().concat();
         let documents = setup_documents(input, &secrets);
         assert_eq!(
@@ -88,7 +92,7 @@ fn every_certificate_has_its_own_document() {
     let documents = setup_documents(&certificate.repeat(3), &Secrets::default());
     assert_eq!(documents.len(), 3);
     for document in &documents {
-        assert_eq!(encode(document), &certificate[..]);
+        assert_eq!(encode(document), with_new_headers(certificate));
     }
 }
 
@@ -170,7 +174,7 @@ fn offsets_are_only_shown_if_asked_for() {
         assert_eq!(packet["computed"]["offset"], end);
         end += packet["computed"]["length"].as_u64().unwrap();
     }
-    assert_eq!(end, encode(&document).len() as u64);
+    assert_eq!(end, split_blocks(V4_PUBLIC_KEY)[0].bytes.len() as u64);
 }
 
 #[test]
